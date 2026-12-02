@@ -12,7 +12,7 @@
   --ctp-yellow: #f9e2af;
   --ctp-green: #a6e3a1;
   --ctp-teal: #94e2d5;
-  --ctp-sky: #89dcfe;
+  --ctp-sky: #89dceb;
   --ctp-sapphire: #74c7ec;
   --ctp-blue: #89b4fa;
   --ctp-lavender: #b4befe;
@@ -28,7 +28,7 @@
   --ctp-yellow-rgb: 249, 226, 175;
   --ctp-green-rgb: 166, 227, 161;
   --ctp-teal-rgb: 148, 226, 213;
-  --ctp-sky-rgb: 137, 220, 254;
+  --ctp-sky-rgb: 137, 220, 235;
   --ctp-sapphire-rgb: 116, 199, 236;
   --ctp-blue-rgb: 137, 180, 250;
   --ctp-lavender-rgb: 180, 190, 254;
@@ -42,6 +42,10 @@
   --ctp-mantle-rgb: 24, 24, 37;
 
   --ctp-text: #cdd6f4;
+  /* Body ink when the OS asks for more contrast (prefers-contrast: more,
+     base-layout.css): hue held, lightness walked to APCA Lc 90 on base.
+     Every theme sets its own. */
+  --text-strong: #dee7ff;
   --ctp-subtext1: #bac2de;
   --ctp-subtext0: #a6adc8;
   --ctp-overlay2: #9399b2;
@@ -113,6 +117,20 @@
   --badge-green-fg: var(--ctp-green);
   --badge-peach-fg: var(--ctp-peach);
   --badge-yellow-fg: var(--ctp-yellow);
+  /* Note-type roles: -rgb is the highlight wash, -ink the underline rule
+     and icon. They alias the accents; a theme whose palette repeats an
+     accent (Rosé Pine: blue = green, yellow = peach) overrides the pair so
+     five types stay five colours. audit.py annotation_findings enforces it. */
+  --ann-comment-rgb: var(--ctp-yellow-rgb);
+  --ann-comment-ink: var(--badge-yellow-fg);
+  --ann-question-rgb: var(--ctp-blue-rgb);
+  --ann-question-ink: var(--badge-blue-fg);
+  --ann-suggestion-rgb: var(--ctp-green-rgb);
+  --ann-suggestion-ink: var(--badge-green-fg);
+  --ann-important-rgb: var(--ctp-peach-rgb);
+  --ann-important-ink: var(--badge-peach-fg);
+  --ann-bookmark-rgb: var(--ctp-mauve-rgb);
+  --ann-bookmark-ink: var(--badge-mauve-fg);
   --badge-sky-fg: var(--ctp-sky);
   --badge-teal-fg: var(--ctp-teal);
   --badge-flamingo-fg: var(--ctp-flamingo);
@@ -220,6 +238,7 @@
   --ctp-mantle-rgb: 230, 233, 239;
 
   --ctp-text: #4c4f69;
+  --text-strong: #2f314a;
   --ctp-subtext1: #54566e;  /* darkened to keep the ramp distinct below subtext0 */
   --ctp-subtext0: #5c5f74;  /* darkened — 5.16:1 on mantle (was 4.06) */
   --ctp-overlay2: #7c7f93;
@@ -337,6 +356,7 @@
   --ctp-mantle-rgb: 21, 19, 32;
 
   --ctp-text: #e0def4;
+  --text-strong: #e5e3f9;
   --ctp-subtext1: #c5c3db;
   --ctp-subtext0: #aba7c3;
   --ctp-overlay2: #908caa;
@@ -355,6 +375,13 @@
   --row-even-bg: rgba(var(--ctp-surface0-rgb), 0.25);
   --row-hover-bg: rgba(var(--ctp-blue-rgb), 0.04);
   --code-fg: #5aacca;  /* brightened pine — 6.43:1 on RP surface0 */
+  /* Rosé Pine has six hues and repeats foam (blue = green) and gold
+     (yellow = peach): Suggestion takes pine (the Moon value, visible on the
+     dark base) and Important takes love, so the five types stay distinct. */
+  --ann-suggestion-rgb: 62, 143, 176;
+  --ann-suggestion-ink: #4e9ec0;
+  --ann-important-rgb: 235, 111, 146;
+  --ann-important-ink: #ed7194;
 
   /* Role-token overrides — muted accents fall below 4.5:1 on mantle */
   --hljs-comment: #89859f;
@@ -424,6 +451,7 @@
   --ctp-mantle-rgb: 250, 244, 237;
 
   --ctp-text: #575279;
+  --text-strong: #443e64;
   --ctp-subtext1: #625e80;
   --ctp-subtext0: #676481;  /* darkened — 5.19:1 on mantle (was 4.02) */
   --ctp-overlay2: #847f99;
@@ -475,6 +503,14 @@
   --badge-green-fg: #115963;  /* var badge boolean, solved 2026-09-06 */
   --badge-peach-fg: #7c4600;  /* var badge integer, solved 2026-09-06 */
   --badge-yellow-fg: #834c00;  /* tag yellow .20, solved 2026-09-06 */
+  /* Dawn repeats foam and gold like Rosé Pine. Important takes love.
+     Suggestion takes pine turned to green (hue 160, lightness and chroma
+     held): darkened pine and darkened foam land 2.8 apart, so the palette
+     alone cannot give a fifth ink. */
+  --ann-suggestion-rgb: 52, 110, 81;
+  --ann-suggestion-ink: #316b4e;
+  --ann-important-rgb: 180, 99, 122;
+  --ann-important-ink: #984a62;
   --badge-sky-fg: #296a74;
   --badge-teal-fg: #0b5770;  /* tag teal .20, solved 2026-09-06 */
   --badge-flamingo-fg: #994b4a;
@@ -543,6 +579,7 @@
   --ctp-mantle-rgb: 31, 35, 53;
 
   --ctp-text: #c0caf5;
+  --text-strong: #e0ebff;
   --ctp-subtext1: #a9b1d6;
   --ctp-subtext0: #9aa5ce;
   --ctp-overlay2: #737aa2;
@@ -579,6 +616,9 @@
   --badge-mauve-fg: #c7a6fe;
   --badge-peach-fg: #feab7a;
   --badge-yellow-fg: #e9b770;
+  /* Tokyo's yellow and orange inks sit 4.8 apart: Important takes red */
+  --ann-important-rgb: 247, 118, 142;
+  --ann-important-ink: #ff839a;
   --badge-flamingo-fg: #feab7a;
   --badge-lavender-fg: #cdb0fe;
   --badge-neutral-fg: #a2a9d8;
@@ -648,6 +688,7 @@
 
   /* Text ramp — parchment off-white (not cool periwinkle) */
   --ctp-text:     #e8e1cd;
+  --text-strong:  #ede6d2;
   --ctp-subtext1: #c9c3b0;
   --ctp-subtext0: #a39d8c;
   --ctp-overlay2: #8a8576;
@@ -671,7 +712,7 @@
   --toc-active-bg:    rgba(var(--ctp-blue-rgb), 0.09);
   --row-even-bg:      rgba(var(--ctp-surface0-rgb), 0.25);
   --row-hover-bg:     rgba(var(--ctp-blue-rgb), 0.04);
-  --code-fg:          var(--ctp-sky);                      /* iron-gall blue */
+  --code-fg:          #89abca;                             /* iron-gall blue, lifted from sky #7596b4 (5.08 → 6.56:1 on surface0), hue held */
   --home-title:       var(--ctp-yellow);                   /* TUNGSTEN — the signature, on the home h1 */
   --h3-color:         #d47a56;                             /* rubricated ochre, lifted from --ctp-peach for 5.5:1 headroom — the single h3 rubric */
 
@@ -771,6 +812,7 @@
 
   /* Text ramp — iron-gall ink, warm near-black */
   --ctp-text:     #262526;
+  --text-strong:  #262526;  /* already Lc 95 */
   --ctp-subtext1: #4a4742;
   --ctp-subtext0: #666253;  /* nudged past the 4.5:1 margin on mantle */
   --ctp-overlay2: #8a8674;
@@ -892,6 +934,7 @@
   --ctp-mantle-rgb: 220, 222, 227;
 
   --ctp-text: #343b59;
+  --text-strong: #141934;
   --ctp-subtext1: #484d63;
   --ctp-subtext0: #565a70;
   --ctp-overlay2: #6c6e75;
@@ -930,6 +973,9 @@
   --badge-mauve-fg: #542093;  /* tag mauve .20, solved 2026-09-06 */
   --badge-peach-fg: #692a00;  /* var badge integer, solved 2026-09-06 */
   --badge-yellow-fg: #603800;  /* tag yellow .20, solved 2026-09-06 */
+  /* Tokyo's yellow and orange inks sit 3.8 apart: Important takes red */
+  --ann-important-rgb: 140, 67, 81;
+  --ann-important-ink: #863d4c;
   --badge-sky-fg: #00647d;
   --badge-neutral-fg: #40424a;  /* var badge unknown, solved 2026-09-06 */
 

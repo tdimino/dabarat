@@ -92,21 +92,25 @@ def main() -> int:
             report(not strays and sidecar.exists(),
                    "V2 atomic write leaves no temp files", f"strays={strays}")
 
-            # V3: orphan cleanup after an external rewrite (not on idle ticks)
+            # V3: polls never rewrite the sidecar, idle or after an external
+            # rewrite. Until 2026-12 the rewrite pruned the five notes whose
+            # passages were dropped; notes now outlive their passage (phase19)
             before_mtime = sidecar.stat().st_mtime_ns
             time.sleep(0.05)
             http_json(f"{base}/api/annotations?tab={tab_id}")
             http_json(f"{base}/api/annotations?tab={tab_id}")
             idle_mtime = sidecar.stat().st_mtime_ns
-            # drop passages 0-4 from the document → those five anchors are orphans
+            # drop passages 0-4 from the document → those five anchors no longer match
             doc.write_text("# Alpha\n\n" + "\n\n".join(
                 f"passage number {i} lives here" for i in range(5, 30)) + "\n", encoding="utf-8")
-            http_json(f"{base}/api/content?tab={tab_id}")   # poll refreshes + marks dirty
+            http_json(f"{base}/api/content?tab={tab_id}")   # poll refreshes the tab
             _, after = http_json(f"{base}/api/annotations?tab={tab_id}")
             n_after = len(after.get("annotations", []))
-            report(idle_mtime == before_mtime and n_after == 19,
-                   "V3 idle polls do not rewrite the sidecar; external edit prunes 5 orphans",
-                   f"idle rewrite={idle_mtime != before_mtime} remaining={n_after}")
+            edit_mtime = sidecar.stat().st_mtime_ns
+            report(idle_mtime == before_mtime and edit_mtime == before_mtime and n_after == 24,
+                   "V3 polls do not rewrite the sidecar; an external edit keeps all 24 notes",
+                   f"idle rewrite={idle_mtime != before_mtime} "
+                   f"edit rewrite={edit_mtime != before_mtime} remaining={n_after}")
 
             # V4: corrupt sidecar → quarantined, surfaced once, then fresh
             sidecar.write_text("{ this is not json", encoding="utf-8")

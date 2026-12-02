@@ -9,11 +9,19 @@ async function fetchTags(tabId) {
 
 async function addTag(tabId, tag) {
   try {
-    await fetch('/api/tags', {
+    const res = await fetch('/api/tags', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tab: tabId, action: 'add', tag: tag })
     });
+    if (!res.ok) {
+      let detail = 'HTTP ' + res.status;
+      try { detail = (await res.json()).error || detail; } catch (e) {}
+      if (typeof _showStatusBanner === 'function') {
+        _showStatusBanner('tags-error-banner', 'Could not add tag: ' + detail, 'error', { timeout: 6000 });
+      }
+      return;
+    }
     if (!tagsCache[tabId]) tagsCache[tabId] = [];
     tag = tag.trim().toLowerCase();
     if (!tagsCache[tabId].includes(tag)) tagsCache[tabId].push(tag);
@@ -23,11 +31,19 @@ async function addTag(tabId, tag) {
 
 async function removeTag(tabId, tag) {
   try {
-    await fetch('/api/tags', {
+    const res = await fetch('/api/tags', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ tab: tabId, action: 'remove', tag: tag })
     });
+    if (!res.ok) {
+      let detail = 'HTTP ' + res.status;
+      try { detail = (await res.json()).error || detail; } catch (e) {}
+      if (typeof _showStatusBanner === 'function') {
+        _showStatusBanner('tags-error-banner', 'Could not remove tag: ' + detail, 'error', { timeout: 6000 });
+      }
+      return;
+    }
     tag = tag.trim().toLowerCase();
     tagsCache[tabId] = (tagsCache[tabId] || []).filter(t => t !== tag);
     renderTagPills();

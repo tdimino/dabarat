@@ -2,6 +2,56 @@
 
 All notable changes to Markdown Dabarat.
 
+## [Unreleased] — 2026-12-02
+
+### Sidecar Integrity, Storage & Agent Review Loop
+- **Notes outlive their passage (1a)**—`GET /api/annotations` is strictly read-only; orphan auto-cleanup removed so only an explicit delete removes a note (`phase19_orphans.py`)
+- **Cross-process sidecar locking (1g)**—`annotations.locked()` pairs an in-process `RLock` with a bounded cross-process `fcntl.flock` on `.<file>.annotations.lock`, failing loudly as `500 {sidecar: true}` on timeout rather than proceeding unlocked
+- **Resolved archive & reopen (1b)**—`GET /api/annotations?include_resolved=1` serves archived notes and `POST /api/reopen` restores a note (active-first write, dropping duplicate ids)
+- **Requesting-tab path resolution (1c)**—`POST /api/add` resolves relative paths against the requesting `tab`'s directory instead of the first tab's
+- **Bookmark snippet cleanup (1e)**—new bookmarks record their note id in the snippet and `INDEX.md` row and store `bookmarkFile` on the note; deleting a bookmark note removes both while leaving legacy bookmarks and resolve/reopen untouched; bookmark writes reuse the shared cross-process lock-and-replace helper
+- **Conditional annotation polls & ghost-tab guard (1i, 1j)**—`GET /api/annotations?since=<changeKey>` short-circuits without reading an unchanged sidecar; ghost tabs (missing source on disk) refuse sidecar writes with `409 {fileMissing: true}` and create no sidecar or lock file
+- **Client storage foundations (2c, 4b, 4c)**—`single_keys` whitelisted in `/api/config` and injected into `DABARAT_CONFIG`; SQLite `baselines` table + `GET/POST /api/baseline` track last-shown version per window; anchor schema v2 fields stored verbatim with `POST /api/annotations/patch` (stale `changeKey` → 409, deleted ids skipped, `anchor.text` immutable, no-op patches do not write)
+- **Structured feedback & review protocol (4d, 4e, D16)**—shared `dabarat/feedback.py` behind `GET /api/feedback`, `dabarat --feedback [--json]`, `--reply ID`, `--resolve ID`, and `dabarat --review file.md --wait [--timeout]` with full exit-code table (0/2/3/4/5/6/1), detached server launch, auto-tab eviction exemption, heartbeat/dismiss/detach routes, and `cmd_serve` startup banners moved to stderr
+- **PDF export options & Finder polish (4f, 2h)**—Letter/A4 paper sizes, CDP page numbers and title footer, `h1`/`h2` page breaks, justify support, and open-note numbered endnotes across all 8 themes; `Dabarat.app` builds `Dabarat.icns` from `tanit.svg`, discovers running instances from `~/.dabarat/instances/*.pid`, activates tabs, and focuses the running window instead of spawning duplicates
+- **Design artifacts & housekeeping**—added `.design-context.md` and lint-clean `DESIGN.md` (`npx @google/design.md lint`), fixed doc drift across `README.md`, `macos/build.sh`, `agent_docs/architecture.md`, `docs/annotations.md`, and `plans/INDEX.md`
+
+## [Unreleased] — 2026-09-07
+
+### Security, Transport & Integrity
+- **Rendered Markdown sanitization**—all `marked.parse()` output passes through pinned DOMPurify with SRI and an offline fallback; static files served from a document's folder send `X-Content-Type-Options: nosniff` and `Content-Security-Policy: sandbox` on scriptable types (`html`, `svg`, `xml`, `js`, `*/*+xml`)
+- **GET-side site guard & origin-first POSTs**—refuses DNS rebinding (`Host` validation) and cross-site `/api/*` GET requests (`Sec-Fetch-Site`), checks `Origin` before buffering POST bodies, caps bodies at 10 MB
+- **HTTP/1.1 keep-alive & transport optimization**—gzip compression (>1400 B), weak ETag/304 on the HTML shell, conditional `/api/content?since=` polls, 5 s hidden-window backoff, lazy inactive tabs, lazy Tiptap and Vibrant.js loading, single-read `/api/browse-dir` with batched version queries and `Server-Timing` headers
+- **Annotation sidecar integrity**—per-file locking, atomic writes (`tempfile` + `os.replace`), `.corrupt-<ts>` quarantine with once-per-tab reporting, and guarded JSON 500 error responses on unreadable sidecars
+
+### Design Tokens, Color & Chrome
+- **Design token system**—unified radius, z-index, duration, easing, elevation, and font tokens in `theme-variables.css`, guarded by `scripts/verify/phase17_tokens.py` and `scripts/color-audit/audit.py` (zero P0 contrast failures across all 8 themes)
+- **Scholar's Codex pigment discipline & light-theme washes**—fixed jobs for tungsten/iron-gall `--home-title` and ochre/cinnabar `h3` rubric; rose/rubric inline-code pill and blue-tinted home ground/tab bar washes across all four light themes; editorial tables (`table.dense` grid past 8 rows or 5 columns) and quotation-style blockquotes
+- **Dismissible notes gutter & float column**—notes panel closes at any width (`html.gutter-hidden`), `#float-column` steps left beside an open gutter, compare view gets a labelled Exit button, home rail uses hue-dot rows and a 10.5px metadata floor
+- **Accessibility**—`tablist` roving tabindex on tabs, `openDialog` focus trapping and restoration on modals, `rovingList` on home rail and cards, `_menuKeyNav` on dropdowns, and `aria-live` status banner factory
+
+## [Unreleased] — 2026-08-20
+
+### Multi-Instance, Tabs & History
+- **Tab management at scale**—batch `POST /api/close-bulk` (Close Others / Close All), `Ctrl+Tab` cycling, middle-click close, searchable overflow menu, poll-resurrection guard, and `DABARAT_MAX_AUTO_TABS` cap (default 30) on hook-pushed auto tabs
+- **Instance monitoring**—`dabarat/instances.py` discovery module with parallel sibling probes, `GET /api/instances`, `POST /api/shutdown`, `POST /api/instances/shutdown` proxy, and status-bar instance menu
+- **Version history clarity**—panel identity header, `GET /api/version/summary` first-hunk change excerpts, global activity feed, and PDF/EPS figure fallback to same-stem `.svg`/`.png` siblings
+- **Color audit remediation**—color-role token layer (`--code-fg`, `--hljs-*`, `--home-*`, `--badge-*-fg`) solving WCAG AA contrast across all 8 themes with an explicit whisper-tier waiver
+
+## [Unreleased] — 2026-07-21
+
+### SQLite Version History, Editing & Session Safety
+- **SQLite version store**—content-addressed zlib blobs in `~/.dabarat/versions.db` with WAL mode, rename-surviving file aliases, pin/label support, pre-overwrite external snapshots, and one-time legacy git history import
+- **Deterministic TOC navigation**—explicit JS jump controller with generation counters, hash ownership, scroll-spy, and stale-hash cleanup
+- **Session & save safety**—JSON PID files with `/api/tabs` liveness checks, flock-serialized Finder helper, crash-recovery tab persistence, ghost tabs for deleted files, edit-mode `/api/mtime` conflict watch with 409 conflict detection, and frontmatter preservation on WYSIWYG saves
+- **Justify toggle & Biblical Hebrew**—floating justify toggle persisted to `~/.dabarat/config.json`; on-demand Noto Sans/Serif Hebrew webfonts covering full niqqud and cantillation
+
+## [Unreleased] — 2026-06-29
+
+### WYSIWYG Editor & Footnotes
+- **Tiptap/ProseMirror WYSIWYG editor**—replaced textarea edit mode with rich-text editing matching read-mode typography, Link/Image round-trip preservation, and raw-textarea fallback
+- **Footnotes & PDF date stamp**—`marked-footnote` support with superscript links and backrefs, CDP render-complete handshake for embedded PDF images, and `.pdf-date` export stamp
+
 ## [Unreleased] — 2026-05-01
 
 ### PDF Export

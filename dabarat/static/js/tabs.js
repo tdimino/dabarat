@@ -330,6 +330,8 @@ function switchTab(id) {
     /* Content not yet loaded — fetch immediately */
     fetchTabContent(id);
   }
+  /* Paint cached annotations immediately rather than waiting for the next poll */
+  if (typeof renderAnnotations === 'function') renderAnnotations();
 
   /* Fetch tags for this tab */
   fetchTags(id).then(() => renderTagPills());
@@ -407,12 +409,15 @@ async function closeTab(id) {
   delete tabs[id];
   delete annotationsCache[id];
   delete lastAnnotationMtimes[id];
+  delete lastAnnotationChangeKeys[id];
   delete tagsCache[id];
+  if (typeof _sidecarErrorShown !== 'undefined') delete _sidecarErrorShown[id];
   _releaseClosePending([id]);
 
   if (id === activeTabId) {
     activeTabId = Object.keys(tabs)[0] || null;
     lastRenderedMd = '';
+    lastRenderedAnnotationsKey = '';
     if (activeTabId) {
       const t = tabs[activeTabId];
       if (_tabLoaded(t)) {
@@ -424,6 +429,7 @@ async function closeTab(id) {
            stays painted and the since= poll locks it in */
         fetchTabContent(activeTabId);
       }
+      if (typeof renderAnnotations === 'function') renderAnnotations();
     } else {
       showHomeScreen();
     }
@@ -450,13 +456,23 @@ async function _closeBulk(mode, keepIds) {
      client deletes locally, the server keeps the tabs, and the next poll
      silently resurrects them, which reads as "nothing happened". */
   const snapshot = {};
+  const annSnap = {};
+  const mtimeSnap = {};
+  const keySnap = {};
+  const tagsSnap = {};
   doomed.forEach(id => {
     snapshot[id] = tabs[id];
+    if (id in annotationsCache) annSnap[id] = annotationsCache[id];
+    if (id in lastAnnotationMtimes) mtimeSnap[id] = lastAnnotationMtimes[id];
+    if (id in lastAnnotationChangeKeys) keySnap[id] = lastAnnotationChangeKeys[id];
+    if (id in tagsCache) tagsSnap[id] = tagsCache[id];
     _closePending.add(id);
     delete tabs[id];
     delete annotationsCache[id];
     delete lastAnnotationMtimes[id];
+    delete lastAnnotationChangeKeys[id];
     delete tagsCache[id];
+    if (typeof _sidecarErrorShown !== 'undefined') delete _sidecarErrorShown[id];
   });
 
   let failure = null;
@@ -471,7 +487,13 @@ async function _closeBulk(mode, keepIds) {
   _releaseClosePending(doomed);
 
   if (failure) {
-    doomed.forEach(id => { tabs[id] = snapshot[id]; });
+    doomed.forEach(id => {
+      tabs[id] = snapshot[id];
+      if (id in annSnap) annotationsCache[id] = annSnap[id];
+      if (id in mtimeSnap) lastAnnotationMtimes[id] = mtimeSnap[id];
+      if (id in keySnap) lastAnnotationChangeKeys[id] = keySnap[id];
+      if (id in tagsSnap) tagsCache[id] = tagsSnap[id];
+    });
     renderTabBar();
     _showServerActionFailedBanner(
       'Could not close tabs (' + failure + '). ' +
@@ -484,6 +506,7 @@ async function _closeBulk(mode, keepIds) {
   if (!activeTabId || !tabs[activeTabId]) {
     activeTabId = Object.keys(tabs)[0] || null;
     lastRenderedMd = '';
+    lastRenderedAnnotationsKey = '';
     if (activeTabId) {
       const t = tabs[activeTabId];
       currentFrontmatter = t.frontmatter || null;
@@ -493,6 +516,7 @@ async function _closeBulk(mode, keepIds) {
       } else {
         fetchTabContent(activeTabId);
       }
+      if (typeof renderAnnotations === 'function') renderAnnotations();
     } else if (!homeScreenActive) {
       showHomeScreen();
     }

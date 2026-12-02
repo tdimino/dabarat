@@ -156,6 +156,22 @@ def chroma(rgb):
     _, a, b = rgb_to_lab(rgb)
     return math.hypot(a, b)
 
+
+def oklab(rgb):
+    r, g, b = (_lin(c) for c in rgb[:3])
+    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    return (0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+            1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s)
+
+
+def d_ok(rgb1, rgb2):
+    """OKLab distance × 100 — about 2 is a just-noticeable difference.
+    Used where two colors must be told apart (CIE76 overstates blues)."""
+    return 100 * math.dist(oklab(rgb1), oklab(rgb2))
+
 # ── The used-pairs list — what the stylesheet actually renders ───────────
 # (element, fg spec, [surface layers bottom-up], WCAG threshold, fail tier)
 
@@ -176,6 +192,12 @@ HOME_WASH_ROWS = [
 USED_PAIRS = [
     # Primary reading surfaces → P0 on failure
     ("body text",            "var(--ctp-text)",       [BASE], 4.5, "P0"),
+    # prefers-contrast: more (base-layout.css) swaps body ink to --text-strong
+    # and whisper text to subtext0 — AAA for the ink, AA for the former whisper
+    ("body text (more contrast)", "var(--text-strong)", [BASE], 7.0, "P1"),
+    ("whisper (more contrast)",   "var(--ctp-subtext0)", [BASE], 4.5, "P1"),
+    ("whisper (more contrast)",   "var(--ctp-subtext0)", [MANTLE], 4.5, "P1"),
+    ("whisper (more contrast)",   "var(--ctp-subtext0)", [CARD], 4.5, "P1"),
     ("link",                 "var(--ctp-blue)",       [BASE], 4.5, "P0"),
     ("link hover",           "var(--ctp-lavender)",   [BASE], 4.5, "P0"),
     ("link visited",         "var(--link-visited)",   [BASE], 4.5, "P0"),
@@ -238,15 +260,26 @@ USED_PAIRS = [
 
     # Annotation text over its wash (wash alphas from annotations.css)
     ("annotation comment",   "var(--ctp-text)",
-     [BASE, "rgba(var(--ctp-yellow-rgb), 0.25)"], 4.5, "P1"),
+     [BASE, "rgba(var(--ann-comment-rgb), 0.25)"], 4.5, "P1"),
     ("annotation question",  "var(--ctp-text)",
-     [BASE, "rgba(var(--ctp-blue-rgb), 0.20)"], 4.5, "P1"),
+     [BASE, "rgba(var(--ann-question-rgb), 0.20)"], 4.5, "P1"),
     ("annotation suggestion", "var(--ctp-text)",
-     [BASE, "rgba(var(--ctp-green-rgb), 0.20)"], 4.5, "P1"),
+     [BASE, "rgba(var(--ann-suggestion-rgb), 0.20)"], 4.5, "P1"),
     ("annotation important", "var(--ctp-text)",
-     [BASE, "rgba(var(--ctp-peach-rgb), 0.20)"], 4.5, "P1"),
+     [BASE, "rgba(var(--ann-important-rgb), 0.20)"], 4.5, "P1"),
     ("annotation bookmark",  "var(--ctp-text)",
-     [BASE, "rgba(var(--ctp-mauve-rgb), 0.20)"], 4.5, "P1"),
+     [BASE, "rgba(var(--ann-bookmark-rgb), 0.20)"], 4.5, "P1"),
+    # The underline rule that carries the type (non-text, 3:1) over its wash
+    ("note rule comment",    "var(--ann-comment-ink)",
+     [BASE, "rgba(var(--ann-comment-rgb), 0.25)"], 3.0, "P1"),
+    ("note rule question",   "var(--ann-question-ink)",
+     [BASE, "rgba(var(--ann-question-rgb), 0.20)"], 3.0, "P1"),
+    ("note rule suggestion", "var(--ann-suggestion-ink)",
+     [BASE, "rgba(var(--ann-suggestion-rgb), 0.20)"], 3.0, "P1"),
+    ("note rule important",  "var(--ann-important-ink)",
+     [BASE, "rgba(var(--ann-important-rgb), 0.20)"], 3.0, "P1"),
+    ("note rule bookmark",   "var(--ann-bookmark-ink)",
+     [BASE, "rgba(var(--ann-bookmark-rgb), 0.20)"], 3.0, "P1"),
 
     # Template variable pills (frontmatter.css)
     ("template pill {{}}",   "var(--tpl-pill-mustache)",
@@ -272,16 +305,16 @@ USED_PAIRS = [
      [MANTLE, "rgba(var(--ctp-yellow-rgb), 0.15)"], 4.5, "P1", LIGHT_THEMES),
     # Annotation bubble type icons: bubbles are surface0 on dark themes and
     # mantle on light ones (annotations.css light override)
-    ("ann icon comment",     "var(--badge-yellow-fg)", [SURFACE0], 3.0, "P1", DARK_THEMES),
-    ("ann icon comment",     "var(--badge-yellow-fg)", [MANTLE],   3.0, "P1", LIGHT_THEMES),
-    ("ann icon question",    "var(--badge-blue-fg)",   [SURFACE0], 3.0, "P1", DARK_THEMES),
-    ("ann icon question",    "var(--badge-blue-fg)",   [MANTLE],   3.0, "P1", LIGHT_THEMES),
-    ("ann icon suggestion",  "var(--badge-green-fg)",  [SURFACE0], 3.0, "P1", DARK_THEMES),
-    ("ann icon suggestion",  "var(--badge-green-fg)",  [MANTLE],   3.0, "P1", LIGHT_THEMES),
-    ("ann icon important",   "var(--badge-peach-fg)",  [SURFACE0], 3.0, "P1", DARK_THEMES),
-    ("ann icon important",   "var(--badge-peach-fg)",  [MANTLE],   3.0, "P1", LIGHT_THEMES),
-    ("ann icon bookmark",    "var(--badge-mauve-fg)",  [SURFACE0], 3.0, "P1", DARK_THEMES),
-    ("ann icon bookmark",    "var(--badge-mauve-fg)",  [MANTLE],   3.0, "P1", LIGHT_THEMES),
+    ("ann icon comment",     "var(--ann-comment-ink)",    [SURFACE0], 3.0, "P1", DARK_THEMES),
+    ("ann icon comment",     "var(--ann-comment-ink)",    [MANTLE],   3.0, "P1", LIGHT_THEMES),
+    ("ann icon question",    "var(--ann-question-ink)",   [SURFACE0], 3.0, "P1", DARK_THEMES),
+    ("ann icon question",    "var(--ann-question-ink)",   [MANTLE],   3.0, "P1", LIGHT_THEMES),
+    ("ann icon suggestion",  "var(--ann-suggestion-ink)", [SURFACE0], 3.0, "P1", DARK_THEMES),
+    ("ann icon suggestion",  "var(--ann-suggestion-ink)", [MANTLE],   3.0, "P1", LIGHT_THEMES),
+    ("ann icon important",   "var(--ann-important-ink)",  [SURFACE0], 3.0, "P1", DARK_THEMES),
+    ("ann icon important",   "var(--ann-important-ink)",  [MANTLE],   3.0, "P1", LIGHT_THEMES),
+    ("ann icon bookmark",    "var(--ann-bookmark-ink)",   [SURFACE0], 3.0, "P1", DARK_THEMES),
+    ("ann icon bookmark",    "var(--ann-bookmark-ink)",   [MANTLE],   3.0, "P1", LIGHT_THEMES),
     # Lightbox caption over the blurred backdrop (mantle .85 over base)
     ("lightbox caption",     "var(--ctp-subtext1)",
      [BASE, "rgba(var(--ctp-mantle-rgb), 0.85)"], 4.5, "P1"),
@@ -515,6 +548,51 @@ def accent_findings(themes):
     return findings
 
 
+# Note types and their highlight wash alpha (annotations.css). The wash is
+# rgba(--ann-<type>-rgb, α) on base; the underline rule and icon use
+# --ann-<type>-ink.
+ANNOTATION_TYPES = [("comment", 0.25), ("question", 0.20), ("suggestion", 0.20),
+                    ("important", 0.20), ("bookmark", 0.20)]
+ANN_INK_MIN = 5.0    # any two type inks, OKLab ×100
+ANN_WASH_MIN = 1.0   # any two washes — below this the fills are one color
+ANN_PAGE_MIN = 5.0   # each wash against the bare page
+
+
+def annotation_findings(themes):
+    """Five note types must read as five: the inks apart from each other,
+    no two washes identical, every wash visible on the page."""
+    findings = []
+    for theme in THEMES:
+        tokens = themes[theme]
+        base = resolve_color(tokens, BASE)
+        wash, ink = {}, {}
+        for name, alpha in ANNOTATION_TYPES:
+            wash[name] = composite([base, resolve_color(
+                tokens, f"rgba(var(--ann-{name}-rgb), {alpha})")])
+            ink[name] = resolve_color(tokens, f"var(--ann-{name}-ink)")
+        names = [n for n, _ in ANNOTATION_TYPES]
+        for i, a in enumerate(names):
+            page = d_ok(wash[a], base)
+            if page < ANN_PAGE_MIN:
+                findings.append({
+                    "tier": "P1", "theme": theme, "element": f"note wash {a}",
+                    "kind": "note-wash-faint",
+                    "detail": f"{page:.1f} from the page (needs {ANN_PAGE_MIN})"})
+            for b in names[i + 1:]:
+                di, dw = d_ok(ink[a], ink[b]), d_ok(wash[a], wash[b])
+                if di < ANN_INK_MIN:
+                    findings.append({
+                        "tier": "P1", "theme": theme, "element": f"note ink {a}/{b}",
+                        "kind": "note-type-collision",
+                        "detail": f"inks {di:.1f} apart (needs {ANN_INK_MIN})"})
+                if dw < ANN_WASH_MIN:
+                    findings.append({
+                        "tier": "P1", "theme": theme, "element": f"note wash {a}/{b}",
+                        "kind": "note-type-collision",
+                        "detail": f"washes {dw:.1f} apart (needs {ANN_WASH_MIN})"})
+    return findings
+
+
 def chroma_parity_findings(themes):
     findings = []
     for dark, light in THEME_PAIRS:
@@ -665,6 +743,7 @@ def main():
 
     findings = (contrast_findings(themes) + ramp_findings(themes)
                 + accent_findings(themes) + chroma_parity_findings(themes)
+                + annotation_findings(themes)
                 + override_findings() + hardcoded_rgba_findings()
                 + undefined_var_findings(themes))
     findings.sort(key=lambda f: (f["tier"], f["theme"], f["element"]))

@@ -110,6 +110,21 @@ def _cdp_wait(debug_port, expression, timeout=20.0):
 # THIS WINDOW badge) and a Focus/Shut Down row render; fetchInstances is
 # stubbed so the real /api/instances scan can't overwrite the seed.
 _CDP_STATES = [
+    # The static matrix loads with export=1, which draws no note highlights:
+    # this state draws the five seeded notes and clips to their paragraph, so
+    # the wash and the per-type underline are on file for every theme.
+    ("notes", """
+(async () => {
+  const res = await fetch('/api/annotations?tab=' + encodeURIComponent(activeTabId));
+  annotationsCache[activeTabId] = (await res.json()).annotations || [];
+  applyAnnotationHighlights();
+  await new Promise(r => setTimeout(r, 300));
+  const m = document.querySelector('mark.annotation-highlight');
+  if (!m) throw new Error('no note highlight drawn');
+  const r = m.closest('p').getBoundingClientRect();
+  return {x: r.left, y: r.top, width: r.width, height: r.height};
+})()
+"""),
     ("instances", """
 (async () => {
   _instancesCache = [

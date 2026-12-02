@@ -27,11 +27,28 @@ function _contentUrl(id) {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) {
     _editProbeFailures = 0;
+    lastTabsCheck = 0;  /* check /api/tabs right away on focus (Finder / --add) */
     _hideServerUnreachableBanner();
     /* Catch up at once rather than waiting out the hidden interval */
     if (!_pollInFlight) { clearTimeout(_pollTimer); poll(); }
   }
 });
+
+/* Pick the most recently activated tab from /api/tabs via monotonic activateSeq.
+   Advances _lastActivateSeq so each activation fires once per window without
+   mutating server state. */
+function _pickActivatedTab(tabList) {
+  let bestId = null;
+  let bestSeq = _lastActivateSeq;
+  tabList.forEach(t => {
+    if (typeof t.activateSeq === 'number' && t.activateSeq > bestSeq) {
+      bestSeq = t.activateSeq;
+      bestId = t.id;
+    }
+  });
+  if (bestId !== null) _lastActivateSeq = bestSeq;
+  return bestId;
+}
 
 async function poll() {
   if (_pollInFlight) return;
@@ -45,7 +62,8 @@ async function poll() {
 
 async function _pollOnce() {
   /* Full polling pauses during diff/edit mode, but edit mode keeps a
-     lightweight stat-only watch so external changes surface immediately */
+     lightweight stat-only watch so external changes surface immediately,
+     and both modes watch /api/tabs so Finder/--add/--review stay responsive */
   if (diffState.active || editState.active) {
     if (editState.active && activeTabId && tabs[activeTabId] && !document.hidden) {
       try {
@@ -68,43 +86,62 @@ async function _pollOnce() {
         if (_editProbeFailures >= 6) _showServerUnreachableBanner();
       }
     }
-    /* Detect tabs added externally (e.g. via --add) even during edit mode */
+    /* Detect tabs added or activated externally even during edit/diff mode */
     const now = Date.now();
-    if (editState.active && now - lastTabsCheck >= POLL_TABS_MS) {
+    if (!document.hidden && now - lastTabsCheck >= POLL_TABS_MS) {
       lastTabsCheck = now;
       try {
         const res = await fetch('/api/tabs');
         const tabList = await res.json();
         let changed = false;
+        const activateId = _pickActivatedTab(tabList);
+        const willSwitch = !!(activateId && activateId !== activeTabId
+          && (diffState.active || !editState.dirty));
         tabList.forEach(t => {
           if (!tabs[t.id] && !_closePending.has(t.id)) {
             tabs[t.id] = { filepath: t.filepath, filename: t.filename, content: '', mtime: 0, scrollY: 0 };
             changed = true;
-            fetchTabContent(t.id);
+            if (!(willSwitch && t.id === activateId)) fetchTabContent(t.id);
           }
         });
         if (changed) renderTabBar();
+        if (activateId && tabs[activateId] && activateId !== activeTabId) {
+          if (willSwitch && typeof switchTab === 'function') {
+            switchTab(activateId);
+          } else if (editState.active && editState.dirty) {
+            _showStatusBanner('tab-activated-banner',
+              'Opened ' + tabs[activateId].filename + ' in a tab — save or discard edits to switch.',
+              'info', { timeout: 6000 });
+          }
+        }
       } catch(e) {}
     }
     _schedulePoll(document.hidden ? POLL_HIDDEN_MS : POLL_ACTIVE_MS);
     return;
   }
 
-  /* On home screen, only check for new tabs added externally (via --add) */
+  /* On home screen, merge new tabs and honor external activation */
   if (homeScreenActive) {
     try {
       const res = await fetch('/api/tabs');
       const tabList = await res.json();
-      if (tabList.length > 0 && Object.keys(tabs).length === 0) {
-        /* New tab appeared while on home screen — activate it */
-        tabList.forEach(t => {
+      const hadZero = Object.keys(tabs).length === 0;
+      let changed = false;
+      const activateId = _pickActivatedTab(tabList);
+      const targetId = (activateId && tabList.some(t => t.id === activateId))
+        ? activateId
+        : (hadZero && tabList.length > 0 ? tabList[0].id : null);
+      tabList.forEach(t => {
+        if (!tabs[t.id] && !_closePending.has(t.id)) {
           tabs[t.id] = { filepath: t.filepath, filename: t.filename, content: '', mtime: 0, scrollY: 0 };
-        });
-        hideHomeScreen();
-        activeTabId = tabList[0].id;
+          changed = true;
+          if (t.id !== targetId) fetchTabContent(t.id);
+        }
+      });
+      if (targetId && tabs[targetId] && typeof switchTab === 'function') {
+        switchTab(targetId);
+      } else if (changed) {
         renderTabBar();
-        await fetchTabContent(activeTabId);
-        document.getElementById('status-filepath').textContent = tabs[activeTabId].filepath;
       }
     } catch(e) {}
     _schedulePoll(document.hidden ? POLL_HIDDEN_MS : POLL_ACTIVE_MS);
@@ -211,6 +248,7 @@ async function _pollOnce() {
       const res = await fetch('/api/tabs');
       const tabList = await res.json();
       let changed = false;
+      const activateId = _pickActivatedTab(tabList);
       tabList.forEach(t => {
         /* _closePending guards a poll fetch that was already in flight
            when a close deleted the tab locally — the stale response must
@@ -218,18 +256,24 @@ async function _pollOnce() {
         if (!tabs[t.id] && !_closePending.has(t.id)) {
           tabs[t.id] = { filepath: t.filepath, filename: t.filename, content: '', mtime: 0, scrollY: 0 };
           changed = true;
-          /* Immediately fetch content for new tab */
-          fetchTabContent(t.id);
+          /* Fetch content unless switchTab(activateId) is about to do it */
+          if (t.id !== activateId) fetchTabContent(t.id);
         }
       });
       const serverIds = new Set(tabList.map(t => t.id));
       for (const id of Object.keys(tabs)) {
         if (!serverIds.has(id)) {
           delete tabs[id];
+          delete annotationsCache[id];
+          delete lastAnnotationMtimes[id];
+          delete lastAnnotationChangeKeys[id];
+          delete tagsCache[id];
+          delete _sidecarErrorShown[id];
           changed = true;
           if (id === activeTabId) {
             activeTabId = Object.keys(tabs)[0] || null;
             lastRenderedMd = '';
+            lastRenderedAnnotationsKey = '';
             if (activeTabId) {
               const t = tabs[activeTabId];
               if (_tabLoaded(t)) {
@@ -239,25 +283,36 @@ async function _pollOnce() {
               } else {
                 fetchTabContent(activeTabId);   /* lazy successor */
               }
+              renderAnnotations();
             }
           }
         }
       }
       if (changed) renderTabBar();
+      if (activateId && tabs[activateId] && activateId !== activeTabId && typeof switchTab === 'function') {
+        switchTab(activateId);
+      }
     } catch(e) {}
   }
 
-  /* Poll annotations for active tab */
+  /* Poll annotations for active tab (conditional on sidecar changeKey) */
   if (activeTabId) {
     try {
-      const res = await fetch('/api/annotations?tab=' + activeTabId);
+      const id = activeTabId;
+      const annSince = annotationsCache[id] ? lastAnnotationChangeKeys[id] : null;
+      const annUrl = '/api/annotations?tab=' + id + (annSince ? '&since=' + encodeURIComponent(annSince) : '');
+      const res = await fetch(annUrl);
       const data = await res.json();
+      if (id !== activeTabId) {
+        _schedulePoll(POLL_ACTIVE_MS);
+        return;
+      }
       if (data.error && data.sidecar) {
         /* Unreadable sidecar (EACCES, EIO): the server answers a JSON 500
            on every tick — say it once per tab, keep the last good render */
-        if (!_sidecarErrorShown[activeTabId]) {
-          _sidecarErrorShown[activeTabId] = true;
-          const t = tabs[activeTabId];
+        if (!_sidecarErrorShown[id]) {
+          _sidecarErrorShown[id] = true;
+          const t = tabs[id];
           _showStatusBanner('annotations-error-banner',
             'Annotations for ' + (t ? t.filename : 'this file') +
             ' cannot be read: ' + data.error, 'error');
@@ -265,7 +320,14 @@ async function _pollOnce() {
         _schedulePoll(POLL_ACTIVE_MS);
         return;
       }
-      delete _sidecarErrorShown[activeTabId];
+      delete _sidecarErrorShown[id];
+      if (data.unchanged) {
+        if (data.changeKey) lastAnnotationChangeKeys[id] = data.changeKey;
+        /* Cheap no-op when already rendered; repaints gutter after a tab switch */
+        renderAnnotations();
+        _schedulePoll(POLL_ACTIVE_MS);
+        return;
+      }
       if (data.corruptBackup === 'unquarantined') {
         _showStatusBanner('annotations-corrupt-banner',
           'The annotation sidecar for this file did not parse and could not be set aside — ' +
@@ -275,11 +337,11 @@ async function _pollOnce() {
           'The annotation sidecar for this file did not parse and was set aside as ' +
           data.corruptBackup.split('/').pop() + ' — starting a fresh one.', 'error');
       }
-      if (data.mtime !== (lastAnnotationMtimes[activeTabId] || 0)) {
-        lastAnnotationMtimes[activeTabId] = data.mtime;
-        annotationsCache[activeTabId] = data.annotations;
-        renderAnnotations();
-      }
+      if (data.changeKey) lastAnnotationChangeKeys[id] = data.changeKey;
+      else delete lastAnnotationChangeKeys[id];
+      lastAnnotationMtimes[id] = data.mtime || 0;
+      annotationsCache[id] = data.annotations || [];
+      renderAnnotations();
     } catch(e) {}
   }
 

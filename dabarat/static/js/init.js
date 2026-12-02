@@ -3,15 +3,24 @@ async function init() {
   const res = await fetch('/api/tabs');
   const tabList = await res.json();
 
+  let maxSeq = 0;
+  let seqTabId = null;
   tabList.forEach(t => {
     tabs[t.id] = { filepath: t.filepath, filename: t.filename, content: '', mtime: 0, scrollY: 0 };
+    if (typeof t.activateSeq === 'number' && t.activateSeq > maxSeq) {
+      maxSeq = t.activateSeq;
+      seqTabId = t.id;
+    }
   });
+  _lastActivateSeq = maxSeq;
 
-  /* Restore active tab: URL param (PDF export) > localStorage > first */
+  /* Restore active tab: URL param (PDF export) > server activation > localStorage > first */
   const urlTab = new URLSearchParams(window.location.search).get('tab');
   const stored = localStorage.getItem('dabarat-active-tab');
   if (urlTab && tabs[urlTab]) {
     activeTabId = urlTab;
+  } else if (seqTabId && tabs[seqTabId]) {
+    activeTabId = seqTabId;
   } else if (stored && tabs[stored]) {
     activeTabId = stored;
   } else if (tabList.length > 0) {
@@ -62,6 +71,113 @@ async function init() {
 
   /* Signal render-complete for headless PDF export */
   if (document.documentElement.dataset.export === '1') {
+    const qp = new URLSearchParams(window.location.search);
+    const paper = (qp.get('paper') || 'letter').toLowerCase();
+    const hasFooter = qp.get('footer') === '1';
+    const breakParam = (qp.get('break') || '').toLowerCase().split(',').map(s => s.trim());
+    if (breakParam.includes('h1')) document.documentElement.dataset.pdfBreakH1 = '1';
+    if (breakParam.includes('h2')) document.documentElement.dataset.pdfBreakH2 = '1';
+
+    /* @page cannot be scoped by html[data-*], so inject the page rule for A4 or footer margin */
+    if (paper === 'a4' || hasFooter) {
+      const pageStyle = document.createElement('style');
+      pageStyle.id = 'dabarat-pdf-page';
+      const cssPaper = paper === 'a4' ? 'A4' : 'letter';
+      const cssMargin = hasFooter ? '0.5in 0 0.8in 0' : '0.5in 0';
+      pageStyle.textContent = `@page { size: ${cssPaper}; margin: ${cssMargin}; }`;
+      document.head.appendChild(pageStyle);
+    }
+
+    /* Render open annotations as numbered inline markers + endnotes section (4f).
+       Run BEFORE .pdf-date insertion so date-like quotes ("2026") never anchor
+       onto the injected date stamp. */
+    if (qp.get('endnotes') === '1' && activeTabId) {
+      try {
+        const annRes = await fetch('/api/annotations?tab=' + encodeURIComponent(activeTabId));
+        const annData = await annRes.json();
+        const openNotes = (annData.annotations || []).filter(a => a && !a.resolved);
+        const contentEl = document.getElementById('content');
+        if (openNotes.length > 0 && contentEl) {
+          const textIdx = typeof buildTextIndex === 'function' ? buildTextIndex(contentEl) : null;
+          const placed = [];
+          const unplaced = [];
+          openNotes.forEach(ann => {
+            const q = ann.anchor && ann.anchor.text;
+            const range = (q && textIdx && typeof findTextRange === 'function')
+              ? findTextRange(contentEl, q, textIdx)
+              : null;
+            if (range) placed.push({ ann, range });
+            else unplaced.push({ ann, unplaced: true });
+          });
+          /* Order placed notes in document order */
+          placed.sort((a, b) => a.range.compareBoundaryPoints(Range.START_TO_START, b.range));
+          /* Insert markers back-to-front so earlier ranges stay intact;
+             if an insertion fails, demote the note to unplaced so inline
+             marker numbers always stay 1:1 with the endnotes list. */
+          const inserted = [];
+          for (let i = placed.length - 1; i >= 0; i--) {
+            const entry = placed[i];
+            try {
+              const sup = document.createElement('sup');
+              sup.className = 'pdf-note-ref';
+              const endRange = entry.range.cloneRange();
+              endRange.collapse(false);
+              endRange.insertNode(sup);
+              entry.sup = sup;
+              inserted.push(entry);
+            } catch (e) {
+              unplaced.push({ ann: entry.ann, unplaced: true });
+            }
+          }
+          inserted.reverse();
+          inserted.forEach((entry, i) => {
+            entry.num = i + 1;
+            if (entry.sup) entry.sup.textContent = '[' + entry.num + ']';
+          });
+          const ordered = [...inserted, ...unplaced];
+          const sec = document.createElement('section');
+          sec.className = 'pdf-endnotes';
+          const heading = document.createElement('h2');
+          heading.textContent = 'Notes';
+          sec.appendChild(heading);
+          const ol = document.createElement('ol');
+          ordered.forEach((entry) => {
+            const ann = entry.ann;
+            const li = document.createElement('li');
+            const meta = document.createElement('div');
+            meta.className = 'pdf-endnote-meta';
+            const ntype = (ann.type || 'comment');
+            const author = (ann.author && ann.author.name) ? ann.author.name : 'Unknown';
+            meta.textContent = ntype.charAt(0).toUpperCase() + ntype.slice(1)
+              + ' · ' + author + (entry.unplaced ? ' · (unplaced)' : '');
+            li.appendChild(meta);
+            if (ann.anchor && ann.anchor.text) {
+              const bq = document.createElement('div');
+              bq.className = 'pdf-endnote-quote';
+              bq.textContent = ann.anchor.text;
+              li.appendChild(bq);
+            }
+            if (ann.body) {
+              const bodyEl = document.createElement('div');
+              bodyEl.className = 'pdf-endnote-body';
+              bodyEl.textContent = ann.body;
+              li.appendChild(bodyEl);
+            }
+            (ann.replies || []).forEach(rep => {
+              const repEl = document.createElement('div');
+              repEl.className = 'pdf-endnote-reply';
+              const rAuthor = (rep.author && rep.author.name) ? rep.author.name : 'Unknown';
+              repEl.textContent = '↳ ' + rAuthor + ': ' + (rep.body || '');
+              li.appendChild(repEl);
+            });
+            ol.appendChild(li);
+          });
+          sec.appendChild(ol);
+          contentEl.appendChild(sec);
+        }
+      } catch (e) {}
+    }
+
     const pdfDate = document.documentElement.dataset.date;
     if (pdfDate) {
       const el = document.createElement('div');

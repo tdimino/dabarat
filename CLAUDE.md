@@ -8,11 +8,11 @@ Zero-dependency Python markdown previewer with annotations, bookmarks, and live 
 - 8 themes: 4 dark (Ink, Mocha, Rosé Pine, Tokyo Storm) + 4 light (Vellum, Latte, Rosé Pine Dawn, Tokyo Light); Ink + Vellum are The Scholar's Codex pair — pigment jobs in `agent_docs/color-system.md`
 
 ## Structure
-- 12 Python modules in `dabarat/` — `server.py` (HTTP + 50 endpoints), `template.py` (HTML assembly), `annotations.py`, `bookmarks.py`, `frontmatter.py`, `diff.py`, `history.py`, `recent.py`, `workspace.py`, `pdf_export.py`, `instances.py` (instance discovery), `__main__.py` (CLI entry)
+- 13 Python modules in `dabarat/` — `server.py` (HTTP + 61 routes), `template.py` (HTML assembly), `annotations.py`, `feedback.py`, `bookmarks.py`, `frontmatter.py`, `diff.py`, `history.py`, `recent.py`, `workspace.py`, `pdf_export.py`, `instances.py` (instance discovery), `__main__.py` (CLI entry)
 - 16 JS modules in `static/js/` concatenated in dependency order — see `agent_docs/client-architecture.md`
 - 14 CSS modules in `static/css/` concatenated in dependency order — theme-variables, base-layout, typography, then feature-specific (annotations, editor, diff, home, etc.)
 - `static/palette.js` — Command palette + tag mode (Cmd+K) — loaded separately
-- `macos/` — Finder integration: `build.sh` builds `Dabarat.app` droplet, `Info.plist` declares UTIs (`com.minoanmystery.dabarat`)
+- `macos/` — Finder integration: `build.sh` builds `Dabarat.app` droplet + squircle `Dabarat.icns` from `tanit.svg`, `Info.plist` declares UTIs (`com.minoanmystery.dabarat`)
 
 ## Install
 - `pip install .` from project root — installs `dabarat`, `dbrt`, `mdpreview`, and `mdp` globally (non-editable required for Finder "Open With" — editable installs hit macOS TCC on `~/Desktop/`)
@@ -23,12 +23,13 @@ Zero-dependency Python markdown previewer with annotations, bookmarks, and live 
 - Run: `dabarat document.md` (or `dbrt`, `mdpreview`, `mdp`, `python3 -m dabarat`)
 - Workspace: `dabarat --workspace research.dabarat-workspace`
 - Add tab: `dabarat --add another.md`
-- Export PDF: `dabarat --export-pdf file.md [-o output.pdf] [--theme mocha]`
-- CLI annotate: `dabarat --annotate file.md --text "passage" --comment "note" --type suggestion`
+- Export PDF: `dabarat --export-pdf file.md [-o output.pdf] [--theme mocha] [--paper letter|a4] [--page-numbers] [--footer] [--footer-title TEXT] [--break-before h1|h2] [--justify|--no-justify] [--endnotes|--no-endnotes]`
+- CLI annotate / reply / resolve: `dabarat --annotate file.md --text "passage" --comment "note" --type suggestion`, `--reply ID file.md --comment "reply"`, `--resolve ID file.md`
+- Agent review loop: `dabarat --feedback file.md [--json] [--include-ai]`, `dabarat --review file.md [--wait] [--timeout SEC] [--json]`
 - Default port 3031, default author "Tom", config dir `~/.dabarat/`
 
 ## Rules (every session)
-- Annotations live in sidecar JSON (`file.md.annotations.json`, resolved → `.annotations.resolved.json`); the source markdown is never modified. Bookmarks persist to `~/.claude/bookmarks/`.
+- Annotations live in sidecar JSON (`file.md.annotations.json`, resolved → `.annotations.resolved.json`); the source markdown is never modified. Only an explicit delete removes a note—never a mismatch between its anchor and the document. Bookmarks persist to `~/.claude/bookmarks/`.
 - Colors: never a hex, named color, or raw rgba channel outside `theme-variables.css` — use `rgba(var(--ctp-*-rgb), α)`, the role tokens (`--code-*`, `--hljs-*`, `--home-*`, `--badge-<hue>-fg`, …), and `--elevation-1/2` for shadows. Register every new color+surface pair in `USED_PAIRS` in `scripts/color-audit/audit.py`, then run it (exits 1 on P0) and `scripts/verify/phase17_tokens.py`.
 - All four light themes (Latte, Vellum, Rosé Pine Dawn, Tokyo Light) appear together in every `[data-theme]` override group — omitting one regresses that theme silently.
 - Whisper-tier contrast waivers (document `--ctp-overlay1` text, the TOC kicker, home ghost controls) are decisions — leave them; everything else passes its tier.
@@ -41,7 +42,7 @@ Zero-dependency Python markdown previewer with annotations, bookmarks, and live 
 - Ship visual changes one at a time with a screenshot; never strip a signature chrome effect (glows, rails, halo hovers) to "quiet" a surface.
 
 ## Regression nets
-`python3 scripts/verify/phase<N>_*.py` — 7 TOC navigation (CDP), 8 editor round-trip, 9 save path, 10 SQLite store, 12 instances + tabs, 13 history panel, 14 auto-tabs + preview images, 15 transport, 16 annotation integrity, 17 tokens, 18 lazy tabs. Run the ones that touch what you changed before committing; `scripts/color-audit/shots.py` refreshes the 8-theme screenshot matrix (it registers real pid files — don't restart live instances while it runs).
+`python3 scripts/verify/phase<N>_*.py` — 7 TOC navigation (CDP), 8 editor round-trip, 9 save path, 10 SQLite store, 12 instances + tabs, 13 history panel, 14 auto-tabs + preview images, 15 transport, 16 annotation integrity, 17 tokens, 18 lazy tabs, 19 notes outlive their passage, 20 server integrity (locks, reopen, path resolution, bookmarks, conditional polls, ghost tabs), 21 client storage (`single_keys`, baselines, v2 anchors & patch-by-id), 22 feedback CLI/HTTP & stderr banners, 23 review protocol (`--review --wait` exit codes & lifecycle), 24 PDF export options & Finder launch, 25 note-type cues + OS contrast modes. Run the ones that touch what you changed before committing; `scripts/color-audit/shots.py` refreshes the 8-theme screenshot matrix (it registers real pid files — don't restart live instances while it runs).
 
 ## On-Demand References
 Read the one that owns the code you are about to change:

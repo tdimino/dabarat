@@ -7,6 +7,8 @@ import http.server
 import json
 import mimetypes
 import os
+import select
+import socket
 import sys
 import threading
 import time
@@ -15,6 +17,7 @@ from urllib.parse import urlparse, parse_qs, unquote
 
 from . import annotations
 from . import bookmarks
+from . import feedback
 from . import frontmatter
 from . import history
 from . import recent
@@ -66,6 +69,31 @@ _BROWSE_CACHE_MAX = 20
 _active_workspace_path = None  # Path to the active .dabarat-workspace file
 _active_workspace = None       # Parsed workspace dict (or None)
 _workspace_lock = threading.Lock()
+
+_reviews = {}                  # review_token → review state dict (4e)
+_reviews_lock = threading.Lock()
+_VALID_VERDICTS = frozenset(("approved", "approved-with-notes", "changes-requested"))
+_REVIEW_TERMINAL_TTL = 60.0    # seconds to retain decided/dismissed/superseded tokens
+_REVIEW_DETACHED_MAX = 64      # cap on retained detached reviews
+_REVIEW_HEARTBEAT_TTL = 90.0   # seconds after last browser heartbeat before assuming crash
+_REVIEW_WAITER_GRACE = 10.0    # seconds between /api/review/wait polls before detaching
+
+
+def _clean_str(val):
+    """Return val if it is a str without NUL bytes, else None."""
+    if isinstance(val, str) and "\x00" not in val:
+        return val
+    return None
+
+
+def _parse_break_before(raw):
+    """Validate comma-separated heading levels (h1, h2). Returns normalized str or None on invalid."""
+    if not raw:
+        return ""
+    parts = [p.strip().lower() for p in str(raw).split(",") if p.strip()]
+    if not parts or any(p not in ("h1", "h2") for p in parts):
+        return None
+    return ",".join(dict.fromkeys(parts))
 
 _on_tabs_changed = None  # Optional callback wired by __main__ — fires after tab add/close/rename
 _tabs_changed_warned = False
@@ -146,6 +174,7 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
 
     _tabs = {}
     _tabs_lock = threading.Lock()
+    _activate_seq = 0       # monotonic counter for non-destructive tab activation (2h)
     _file_write_lock = threading.Lock()  # serializes save/restore/rename check-then-write
     default_author = "Tom"
     _server_port = 3031
@@ -168,9 +197,12 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
         cannot accrete hundreds of unrequested files. A user save clears
         the flag (see _update_tab_content); user-opened tabs are never
         evicted."""
+        canon = os.path.realpath(filepath)
         with cls._tabs_lock:
             for tid, t in cls._tabs.items():
-                if t["filepath"] == filepath:
+                if os.path.realpath(t["filepath"]) == canon:
+                    if not auto:
+                        t["auto"] = False
                     return tid, True
             tab_id = uuid.uuid4().hex[:8]
             cls._tabs[tab_id] = {
@@ -182,8 +214,12 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
             }
             if auto:
                 # dict preserves insertion order, so the first auto tabs
-                # are the oldest
-                auto_ids = [i for i, t in cls._tabs.items() if t.get("auto")]
+                # are the oldest; tabs with a pending review are exempt (4e)
+                protected = cls._pending_review_paths()
+                auto_ids = [
+                    i for i, t in cls._tabs.items()
+                    if t.get("auto") and os.path.realpath(t["filepath"]) not in protected
+                ]
                 for victim in auto_ids[:max(0, len(auto_ids) - MAX_AUTO_TABS)]:
                     del cls._tabs[victim]
         snap = cls._refresh_tab(tab_id) or {}
@@ -211,6 +247,85 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
         """Thread-safe snapshot of open-tab directories."""
         with cls._tabs_lock:
             return [os.path.dirname(t["filepath"]) for t in cls._tabs.values()]
+
+    @staticmethod
+    def _expire_and_prune_reviews_locked():
+        """Expire stale pending reviews (crashed browser or vanished waiter)
+        and prune old terminal/detached records. Caller holds `_reviews_lock`."""
+        now = time.monotonic()
+        terminal_del = []
+        detached_tokens = []
+        for tok, r in _reviews.items():
+            st = r.get("status")
+            if st == "pending":
+                hb = r.get("last_heartbeat")
+                if hb is not None and (now - hb) > _REVIEW_HEARTBEAT_TTL:
+                    r["status"] = "dismissed"
+                    r["activate_pending"] = False
+                    r["ended_at"] = now
+                    r["event"].set()
+                    continue
+                wd = r.get("wait_deadline")
+                if (r.get("wait_mode") and not r.get("waiter_active")
+                        and wd is not None and now > wd):
+                    r["status"] = "detached"
+                    r["waiter_connected"] = False
+                    r["activate_pending"] = False
+                    r["ended_at"] = now
+                    r["event"].set()
+                    continue
+            elif st in ("decided", "dismissed", "superseded"):
+                ended = r.get("ended_at") or r.get("created", now)
+                if (now - ended) > _REVIEW_TERMINAL_TTL:
+                    terminal_del.append(tok)
+            elif st == "detached":
+                detached_tokens.append((r.get("ended_at") or r.get("created", now), tok))
+        for tok in terminal_del:
+            _reviews.pop(tok, None)
+        if len(detached_tokens) > _REVIEW_DETACHED_MAX:
+            detached_tokens.sort()
+            for _, tok in detached_tokens[:len(detached_tokens) - _REVIEW_DETACHED_MAX]:
+                _reviews.pop(tok, None)
+
+    @classmethod
+    def _pending_review_paths(cls):
+        """Set of canonical filepaths currently holding a pending review (4e)."""
+        with _reviews_lock:
+            cls._expire_and_prune_reviews_locked()
+            return {
+                os.path.realpath(r["filepath"])
+                for r in _reviews.values()
+                if r.get("status") == "pending"
+            }
+
+    @classmethod
+    def _pending_review_for_path(cls, filepath):
+        """Return (token, activate_pending, round) for a pending review, or None."""
+        target = os.path.realpath(filepath)
+        with _reviews_lock:
+            cls._expire_and_prune_reviews_locked()
+            for tok, r in _reviews.items():
+                if r.get("status") == "pending" and os.path.realpath(r["filepath"]) == target:
+                    return tok, bool(r.get("activate_pending")), r.get("round", 1)
+        return None
+
+    @staticmethod
+    def _dismiss_reviews_for_paths(paths=None, dismiss_all=False):
+        """Mark matching pending reviews as dismissed and wake their waiters."""
+        targets = {os.path.realpath(p) for p in (paths or [])}
+        now = time.monotonic()
+        count = 0
+        with _reviews_lock:
+            for r in _reviews.values():
+                if r.get("status") != "pending":
+                    continue
+                if dismiss_all or os.path.realpath(r["filepath"]) in targets:
+                    r["status"] = "dismissed"
+                    r["activate_pending"] = False
+                    r["ended_at"] = now
+                    r["event"].set()
+                    count += 1
+        return count
 
     @classmethod
     def _update_tab_content(cls, tab_id, content, filepath, st=None):
@@ -241,7 +356,6 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
                 tab["mtime"] = mtime
                 tab["change_key"] = change_key
                 tab["auto"] = False  # the user saved it — it is theirs now
-                tab["annotations_dirty"] = True  # orphan check due on next fetch
         return mtime, change_key
 
     @classmethod
@@ -294,12 +408,8 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
                     ok = history.snapshot_external(filepath, content)
                     with cls._tabs_lock:
                         tab = cls._tabs.get(tab_id)
-                        if tab is not None:
-                            # New content → orphan check is due on the next
-                            # annotations fetch (not on every tick)
-                            tab["annotations_dirty"] = True
-                            if not ok:
-                                tab["snapshot_failed"] = True
+                        if tab is not None and not ok:
+                            tab["snapshot_failed"] = True
         except FileNotFoundError:
             # Deleted/moved underneath us — keep serving the cached content
             # (a save can recreate the file) but tell the client
@@ -335,9 +445,12 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
         if length > _BODY_MAX_BYTES:
             raise _BodyTooLarge(length)
         try:
-            return json.loads(self.rfile.read(length))
+            parsed = json.loads(self.rfile.read(length))
         except (json.JSONDecodeError, ValueError):
             return {}
+        if not isinstance(parsed, dict):
+            raise ValueError("JSON object required")
+        return parsed
 
     def _accepts_gzip(self):
         ae = self.headers.get("Accept-Encoding", "")
@@ -381,6 +494,7 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Encoding", "gzip")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
+        self._headers_sent = True
         if self.command != "HEAD":
             self.wfile.write(data)
 
@@ -404,6 +518,8 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
                 f"http://localhost:{port}",
                 f"http://127.0.0.1:{port}",
             }
+            if port == 80:
+                allowed |= {"http://localhost", "http://127.0.0.1"}
             if not origin or origin not in allowed:
                 # Runs BEFORE the body is read: a foreign page must not be
                 # able to make this thread buffer its payload. The unread
@@ -450,14 +566,38 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
     # so these get a JSON 500 instead of a dropped connection and a
     # traceback per 500 ms poll.
     _SIDECAR_ROUTES = frozenset((
-        "/api/annotations", "/api/tags", "/api/annotate", "/api/resolve",
+        "/api/annotations", "/api/annotations/patch", "/api/feedback",
+        "/api/review/start", "/api/review/verdict",
+        "/api/tags", "/api/annotate", "/api/resolve", "/api/reopen",
         "/api/reply", "/api/delete-annotation",
     ))
 
+    def _live_tab_filepath(self, tab_id):
+        """Return filepath for a tab whose source file still exists on disk.
+        Writes a 404 (unknown tab) or 409 {fileMissing: true} (ghost tab)
+        response and returns None otherwise — a ghost tab never writes a
+        sidecar under the old filename (1j)."""
+        if not isinstance(tab_id, str) or not tab_id:
+            self._json_response({"error": "tab not found"}, 404)
+            return None
+        filepath = self._tab_filepath(tab_id)
+        if not filepath:
+            self._json_response({"error": "tab not found"}, 404)
+            return None
+        if not os.path.isfile(filepath):
+            self._json_response({
+                "error": "file missing on disk",
+                "fileMissing": True,
+            }, 409)
+            return None
+        return filepath
+
     def do_GET(self):
+        self._headers_sent = False
         self._dispatch_guarded(self._do_GET)
 
     def do_POST(self):
+        self._headers_sent = False
         self._dispatch_guarded(self._do_POST)
 
     def _dispatch_guarded(self, handler):
@@ -465,14 +605,17 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
             handler()
         except OSError as e:
             path = urlparse(self.path).path
-            if path not in self._SIDECAR_ROUTES or isinstance(e, ConnectionError):
+            if (self._headers_sent
+                    or path not in self._SIDECAR_ROUTES
+                    or isinstance(e, ConnectionError)
+                    or (isinstance(e, TimeoutError) and not isinstance(e, annotations.LockTimeoutError))):
                 raise
             detail = f"{e.__class__.__name__}: {e.strerror or e}"
             with _sidecar_warned_lock:
-                first = self.path not in _sidecar_warned
-                _sidecar_warned.add(self.path)
+                first = path not in _sidecar_warned
+                _sidecar_warned.add(path)
             if first:
-                print(f"Warning: annotation sidecar unavailable for {self.path}: "
+                print(f"Warning: annotation sidecar unavailable for {path}: "
                       f"{detail} ({e.filename})", file=sys.stderr)
             self._json_response({"error": detail, "sidecar": True}, 500)
 
@@ -552,14 +695,109 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
                 })
 
         elif parsed.path == "/api/tabs":
+            # Strictly read-only: non-browser probes (instances.py, open-helper)
+            # must never consume tab activation. Browser polls track the
+            # monotonic `activateSeq` counter instead of popping state.
             with self._tabs_lock:
-                snapshot = [(tid, t["filepath"]) for tid, t in self._tabs.items()]
-            tabs_list = [{
-                "id": tid,
-                "filename": os.path.basename(fp),
-                "filepath": fp,
-            } for tid, fp in snapshot]
+                snapshot = [
+                    (tid, t["filepath"], t.get("activate_seq", 0))
+                    for tid, t in self._tabs.items()
+                ]
+            tabs_list = []
+            for tid, fp, act_seq in snapshot:
+                item = {
+                    "id": tid,
+                    "filename": os.path.basename(fp),
+                    "filepath": fp,
+                }
+                if act_seq:
+                    item["activateSeq"] = act_seq
+                pending = self._pending_review_for_path(fp)
+                if pending is not None:
+                    tok, act, rnum = pending
+                    item["reviewPending"] = True
+                    item["reviewToken"] = tok
+                    item["reviewRound"] = rnum
+                    if act:
+                        item["activate"] = True
+                tabs_list.append(item)
             self._json_response(tabs_list)
+
+        elif parsed.path == "/api/review/wait":
+            token = params.get("token", [None])[0]
+            if not token:
+                self._json_response({"error": "token required"}, 400)
+                return
+            try:
+                wait_sec = float(params.get("timeout", ["20"])[0])
+            except ValueError:
+                wait_sec = 20.0
+            wait_sec = max(0.05, min(wait_sec, 25.0))
+            with _reviews_lock:
+                self._expire_and_prune_reviews_locked()
+                rev = _reviews.get(token)
+                if rev is None:
+                    self._json_response({"error": "review not found"}, 404)
+                    return
+                ev = rev["event"]
+                cur_status = rev["status"]
+                if cur_status == "pending":
+                    rev["waiter_active"] = True
+                    rev["wait_deadline"] = None
+            peer_gone = False
+            if cur_status == "pending":
+                deadline = time.monotonic() + wait_sec
+                while True:
+                    rem = deadline - time.monotonic()
+                    if rem <= 0:
+                        break
+                    ev.wait(timeout=min(0.25, rem))
+                    with _reviews_lock:
+                        self._expire_and_prune_reviews_locked()
+                        if rev["status"] != "pending":
+                            break
+                    # Detect abrupt client disconnect (e.g. SIGKILL) via non-blocking peek
+                    try:
+                        rlist, _, _ = select.select([self.connection], [], [], 0)
+                        if rlist:
+                            peek = self.connection.recv(1, socket.MSG_PEEK)
+                            if peek == b"":
+                                peer_gone = True
+                                break
+                    except OSError:
+                        peer_gone = True
+                        break
+            with _reviews_lock:
+                rev["waiter_active"] = False
+                if peer_gone and rev["status"] == "pending":
+                    rev["status"] = "detached"
+                    rev["waiter_connected"] = False
+                    rev["activate_pending"] = False
+                    rev["ended_at"] = time.monotonic()
+                    rev["event"].set()
+                elif rev["status"] == "pending":
+                    rev["wait_deadline"] = time.monotonic() + _REVIEW_WAITER_GRACE
+                snap = {
+                    "token": token,
+                    "status": rev["status"],
+                    "verdict": rev.get("verdict"),
+                    "summary": rev.get("summary", ""),
+                    "round": rev.get("round", 1),
+                    "filepath": rev["filepath"],
+                }
+            if peer_gone:
+                return
+            try:
+                self._json_response(snap)
+            except ConnectionError:
+                with _reviews_lock:
+                    if rev["status"] == "pending":
+                        rev["status"] = "detached"
+                        rev["waiter_connected"] = False
+                        rev["activate_pending"] = False
+                        rev["ended_at"] = time.monotonic()
+                        rev["event"].set()
+                raise
 
         elif parsed.path == "/api/instances":
             # Self tabs come from memory — never self-probe over HTTP.
@@ -577,6 +815,8 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
 
         elif parsed.path == "/api/annotations":
             tab_id = params.get("tab", [None])[0]
+            since = params.get("since", [None])[0]
+            include_resolved = params.get("include_resolved", [""])[0].lower() in ("1", "true", "yes")
             # The content poll refreshed this tab a moment ago — reuse the
             # cached snapshot instead of a second stat+read per tick
             tab = None
@@ -586,30 +826,37 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
                     tab = dict(t) if t else None
             if tab:
                 filepath = tab["filepath"]
-                # Orphan cleanup runs when the document changed since the
-                # last check (refresh/save set annotations_dirty), never
-                # against a cache that was never loaded (change_key None
-                # would orphan every annotation), and not on every tick
-                if tab.get("change_key") and tab.get("annotations_dirty", True):
-                    annotations.cleanup_orphans(filepath, tab["content"])
-                    # Clear only after a successful pass, and only if no
-                    # refresh landed meanwhile (a newer content snapshot
-                    # re-dirties the tab and must get its own pass)
-                    with self._tabs_lock:
-                        live = self._tabs.get(tab_id)
-                        if live is not None and live.get("change_key") == tab["change_key"]:
-                            live["annotations_dirty"] = False
-                data, mtime = annotations.read(filepath)
+                ck = annotations.change_key(filepath, include_resolved=include_resolved)
+                if since is not None and since == ck and not annotations.has_corrupt_notice(filepath):
+                    self._json_response({"unchanged": True, "changeKey": ck})
+                    return
+                # Fd-coherent snapshot: annotations, optional resolved archive,
+                # and changeKey always describe the exact same file versions.
+                snap = annotations.read_snapshot(filepath, include_resolved=include_resolved)
                 response = {
-                    "annotations": data.get("annotations", []),
-                    "mtime": mtime,
+                    "annotations": snap["annotations"],
+                    "mtime": snap["mtime"],
+                    "changeKey": snap["changeKey"],
                 }
+                if include_resolved:
+                    response["resolved"] = snap["resolved"]
                 backup = annotations.pop_corrupt_notice(filepath)
                 if backup:
                     response["corruptBackup"] = backup
                 self._json_response(response)
             else:
                 self._json_response({"error": "tab not found"}, 404)
+
+        elif parsed.path == "/api/feedback":
+            tab_id = params.get("tab", [None])[0]
+            include_ai = params.get("include_ai", [""])[0].lower() in ("1", "true", "yes")
+            filepath = self._tab_filepath(tab_id) if tab_id else None
+            if not filepath:
+                self._json_response({"error": "tab not found"}, 404)
+                return
+            payload = feedback.build_feedback(filepath, include_ai=include_ai)
+            payload["markdown"] = feedback.format_markdown(payload)
+            self._json_response(payload)
 
         elif parsed.path == "/api/tags":
             tab_id = params.get("tab", [None])[0]
@@ -879,6 +1126,23 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
             except Exception as e:
                 self._json_response({"error": str(e)}, 500)
 
+        elif parsed.path == "/api/baseline":
+            tab_id = params.get("tab", [None])[0]
+            window_key = str(params.get("window", [None])[0] or f"port:{self._server_port}")[:128]
+            filepath = self._tab_filepath(tab_id) if tab_id else None
+            if not filepath:
+                self._json_response({"error": "tab not found"}, 404)
+                return
+            try:
+                baseline = history.get_baseline(filepath, window_key)
+                if baseline is None:
+                    self._json_response({"hash": None, "content": None, "window": window_key})
+                else:
+                    baseline["window"] = window_key
+                    self._json_response(baseline)
+            except Exception as e:
+                self._json_response({"error": str(e)}, 500)
+
         elif parsed.path == "/api/versions/recent":
             try:
                 limit = max(1, min(int(params.get("limit", ["50"])[0]), 50))
@@ -1118,9 +1382,11 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
             first_file = first_tab["filepath"] if first_tab else ""
         title = os.path.basename(first_file) if first_file else "dabarat"
         cfg = _read_config()
+        sk_cfg = cfg.get("single_keys")
         html = get_html(title=title, default_author=self.default_author,
                         server_theme=cfg.get("theme", ""),
                         server_justify=bool(cfg.get("justify")),
+                        server_single_keys=True if sk_cfg is None else bool(sk_cfg),
                         port=self._server_port)
         data = html.encode()
         # Weak ETag of the rendered shell (title/theme/port are baked in,
@@ -1162,14 +1428,25 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
             return
 
         if parsed.path == "/api/add":
-            filepath = os.path.expanduser(body.get("filepath", ""))
-            if not filepath:
+            raw_fp = _clean_str(body.get("filepath", ""))
+            if not raw_fp:
                 self._json_response({"error": "filepath required"}, 400)
                 return
+            filepath = os.path.expanduser(raw_fp)
             if not os.path.isabs(filepath):
-                with self._tabs_lock:
-                    first_tab = next(iter(self._tabs.values()), None)
-                    base_dir = os.path.dirname(first_tab["filepath"]) if first_tab else None
+                req_tab = body.get("tab") or body.get("fromTab")
+                base_dir = None
+                if req_tab is not None:
+                    req_tab_str = _clean_str(req_tab)
+                    req_fp = self._tab_filepath(req_tab_str) if req_tab_str else None
+                    if not req_fp:
+                        self._json_response({"error": "tab not found"}, 404)
+                        return
+                    base_dir = os.path.dirname(req_fp)
+                else:
+                    with self._tabs_lock:
+                        first_tab = next(iter(self._tabs.values()), None)
+                        base_dir = os.path.dirname(first_tab["filepath"]) if first_tab else None
                 if base_dir:
                     filepath = os.path.join(base_dir, filepath)
             filepath = os.path.abspath(filepath)
@@ -1180,41 +1457,67 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
 
             tab_id, existing = self.get_or_create_tab(
                 filepath, auto=bool(body.get("auto")))
+            act_seq = 0
+            if body.get("activate"):
+                with self._tabs_lock:
+                    if tab_id in self._tabs:
+                        type(self)._activate_seq += 1
+                        act_seq = type(self)._activate_seq
+                        self._tabs[tab_id]["activate_seq"] = act_seq
             response = {
                 "id": tab_id,
                 "filename": os.path.basename(filepath),
                 "filepath": filepath,
             }
+            if act_seq:
+                response["activateSeq"] = act_seq
             if existing:
                 response["existing"] = True
             self._json_response(response)
 
         elif parsed.path == "/api/config":
-            theme = body.get("theme")
-            if theme and theme not in _VALID_THEMES:
-                self._json_response({"error": "unknown theme"}, 400)
-                return
-            justify = body.get("justify")
-            if justify is not None and not isinstance(justify, bool):
-                self._json_response({"error": "justify must be a boolean"}, 400)
-                return
-            cfg = _read_config()
-            cfg.update({k: v for k, v in body.items() if k in ("theme", "justify")})
+            updates = {}
+            if "theme" in body:
+                theme = body.get("theme")
+                if not isinstance(theme, str) or theme not in _VALID_THEMES:
+                    self._json_response({"error": "unknown theme"}, 400)
+                    return
+                updates["theme"] = theme
+            if "justify" in body:
+                justify = body.get("justify")
+                if not isinstance(justify, bool):
+                    self._json_response({"error": "justify must be a boolean"}, 400)
+                    return
+                updates["justify"] = justify
+            if "single_keys" in body:
+                single_keys = body.get("single_keys")
+                if not isinstance(single_keys, bool):
+                    self._json_response({"error": "single_keys must be a boolean"}, 400)
+                    return
+                updates["single_keys"] = single_keys
             try:
-                _write_config(cfg)
+                cfg_lock = os.path.join(os.path.dirname(_CONFIG_PATH) or ".", ".config.lock")
+                with annotations.locked_file(cfg_lock):
+                    cfg = _read_config()
+                    cfg.update(updates)
+                    _write_config(cfg)
                 self._json_response({"ok": True})
             except Exception as e:
                 self._json_response({"error": str(e)}, 500)
 
         elif parsed.path == "/api/close":
             tab_id = body.get("id", "")
+            closed_path = None
             with self._tabs_lock:
                 if tab_id in self._tabs:
+                    closed_path = self._tabs[tab_id]["filepath"]
                     del self._tabs[tab_id]
                     found = True
                 else:
                     found = False
             if found:
+                if closed_path:
+                    self._dismiss_reviews_for_paths([closed_path])
                 _notify_tabs_changed()
                 self._json_response({"ok": True})
             else:
@@ -1229,6 +1532,7 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
                 return
             keep = set(body.get("keep") or [])
             ids = body.get("ids") or []
+            closed_paths = []
             with self._tabs_lock:
                 if mode == "ids":
                     doomed = [t for t in ids if t in self._tabs]
@@ -1236,7 +1540,10 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
                     # "all" and "others" differ only in the keep list
                     doomed = [t for t in self._tabs if t not in keep]
                 for t in doomed:
+                    closed_paths.append(self._tabs[t]["filepath"])
                     del self._tabs[t]
+            if closed_paths:
+                self._dismiss_reviews_for_paths(closed_paths)
             if doomed:
                 _notify_tabs_changed()
             self._json_response({"ok": True, "closed": len(doomed)})
@@ -1246,6 +1553,7 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
             if server is None:
                 self._json_response({"error": "shutdown unavailable"}, 501)
                 return
+            self._dismiss_reviews_for_paths(dismiss_all=True)
             self._json_response({"ok": True})
 
             def _shutdown_later():
@@ -1314,16 +1622,24 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
 
             try:
                 with self._file_write_lock:
-                    os.rename(old_path, new_path)
-                    # Rename sidecar files
-                    for suffix in [".annotations.json", ".annotations.resolved.json"]:
-                        old_sc = old_path + suffix
-                        new_sc = new_path + suffix
-                        if os.path.exists(old_sc):
-                            os.rename(old_sc, new_sc)
+                    # Serialize with concurrent sidecar writers on old_path so
+                    # an in-flight --annotate or sibling window cannot write
+                    # an orphan sidecar under the old filename
+                    old_canon = os.path.realpath(old_path)
+                    with annotations.locked(old_path):
+                        os.rename(old_path, new_path)
+                        for suffix in [".annotations.json", ".annotations.resolved.json"]:
+                            old_sc = old_path + suffix
+                            new_sc = new_path + suffix
+                            if os.path.exists(old_sc):
+                                os.rename(old_sc, new_sc)
                     with self._tabs_lock:
                         if tab_id in self._tabs:
                             self._tabs[tab_id]["filepath"] = new_path
+                    with _reviews_lock:
+                        for rev in _reviews.values():
+                            if os.path.realpath(rev["filepath"]) == old_canon:
+                                rev["filepath"] = new_path
                     # History follows the document across renames
                     try:
                         history.record_rename(old_path, new_path)
@@ -1360,115 +1676,435 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
 
         elif parsed.path == "/api/annotate":
             tab_id = body.get("tab", "")
-            filepath = self._tab_filepath(tab_id)
+            filepath = self._live_tab_filepath(tab_id)
             if not filepath:
-                self._json_response({"error": "tab not found"}, 404)
                 return
-            with annotations.locked(filepath):
-                data, _ = annotations.read(filepath)
+            snippet_created = None
+            try:
+                with annotations.locked(filepath):
+                    if not os.path.isfile(filepath):
+                        self._json_response({"error": "file missing on disk", "fileMissing": True}, 409)
+                        return
+                    data, _ = annotations.read(filepath)
 
-                ann = {
-                    "id": uuid.uuid4().hex[:6],
-                    "anchor": body.get("anchor", {}),
-                    "author": body.get("author", {}),
-                    "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                    "body": body.get("body", ""),
-                    "type": body.get("type", "comment"),
-                    "resolved": False,
-                    "replies": [],
-                }
-                data["annotations"].append(ann)
-                annotations.write(filepath, data)
+                    ann = {
+                        "id": uuid.uuid4().hex[:6],
+                        "anchor": body.get("anchor") if isinstance(body.get("anchor"), dict) else {},
+                        "author": body.get("author") if isinstance(body.get("author"), dict) else {},
+                        "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                        "body": body.get("body") or "",
+                        "type": body.get("type") or "comment",
+                        "resolved": False,
+                        "replies": [],
+                    }
+                    # Save bookmarks to global ~/.claude/bookmarks/ and record
+                    # snippet filename on the note so delete can clean it up (1e)
+                    if ann["type"] == "bookmark":
+                        try:
+                            anchor = ann["anchor"]
+                            author = ann["author"]
+                            snippet_path = bookmarks.save(
+                                anchor_text=anchor.get("text", ""),
+                                body=ann["body"],
+                                author=author.get("name", "Unknown"),
+                                source_file=filepath,
+                                ann_id=ann["id"],
+                                heading=anchor.get("heading", "") or anchor.get("headingText", ""),
+                            )
+                            if snippet_path:
+                                snippet_created = os.path.basename(snippet_path)
+                                ann["bookmarkFile"] = snippet_created
+                        except Exception as bm_err:
+                            print(f"Warning: bookmark save failed for {ann['id']}: {bm_err!r}",
+                                  file=sys.stderr)
 
-            # Save bookmarks to global ~/.claude/bookmarks/
-            if ann["type"] == "bookmark":
-                try:
-                    anchor = ann.get("anchor", {})
-                    author = ann.get("author", {})
-                    bookmarks.save(
-                        anchor_text=anchor.get("text", ""),
-                        body=ann.get("body", ""),
-                        author=author.get("name", "Unknown"),
-                        source_file=filepath,
-                        ann_id=ann["id"],
-                        heading=anchor.get("heading", ""),
-                    )
-                except Exception:
-                    pass  # Don't fail the annotation if bookmark save fails
+                    data["annotations"].append(ann)
+                    annotations.write(filepath, data)
+            except BaseException:
+                if snippet_created:
+                    try:
+                        bookmarks.delete(ann_id=ann["id"], snippet_filename=snippet_created)
+                    except Exception:
+                        pass
+                raise
 
             self._json_response({"ok": True, "id": ann["id"]})
 
         elif parsed.path == "/api/resolve":
             tab_id = body.get("tab", "")
-            ann_id = body.get("id", "")
-            filepath = self._tab_filepath(tab_id)
+            ann_id = _clean_str(body.get("id", "")) or ""
+            filepath = self._live_tab_filepath(tab_id)
             if not filepath:
-                self._json_response({"error": "tab not found"}, 404)
                 return
-            with annotations.locked(filepath):
-                data, _ = annotations.read(filepath)
-                target = None
-                for ann in data["annotations"]:
-                    if ann["id"] == ann_id:
-                        target = ann
-                        break
-
-                if target:
-                    was_resolved = target.get("resolved", False)
-                    if not was_resolved:
-                        # Resolve: mark resolved, add timestamp, archive it
-                        target["resolved"] = True
-                        target["resolved_at"] = datetime.datetime.now(
-                            datetime.timezone.utc
-                        ).isoformat()
-                        # Move to resolved archive
-                        archive = annotations.read_resolved(filepath)
-                        archive["resolved"].append(target)
-                        annotations.write_resolved(filepath, archive)
-                        # Remove from active annotations
-                        data["annotations"] = [
-                            a for a in data["annotations"] if a["id"] != ann_id
-                        ]
-                    else:
-                        # Unresolve: toggle back
-                        target["resolved"] = False
-                        target.pop("resolved_at", None)
-
-                annotations.write(filepath, data)
+            try:
+                annotations.resolve_annotation(filepath, ann_id, require_live=True)
+            except FileNotFoundError:
+                self._json_response({"error": "file missing on disk", "fileMissing": True}, 409)
+                return
             self._json_response({"ok": True})
+
+        elif parsed.path == "/api/reopen":
+            tab_id = body.get("tab", "")
+            ann_id = _clean_str(body.get("id", "")) or ""
+            filepath = self._live_tab_filepath(tab_id)
+            if not filepath:
+                return
+            try:
+                found, note = annotations.reopen_annotation(filepath, ann_id, require_live=True)
+            except FileNotFoundError:
+                self._json_response({"error": "file missing on disk", "fileMissing": True}, 409)
+                return
+            if not found:
+                self._json_response({"error": "annotation not found"}, 404)
+                return
+            self._json_response({"ok": True, "annotation": note})
 
         elif parsed.path == "/api/reply":
             tab_id = body.get("tab", "")
-            ann_id = body.get("id", "")
-            filepath = self._tab_filepath(tab_id)
+            ann_id = _clean_str(body.get("id", "")) or ""
+            filepath = self._live_tab_filepath(tab_id)
             if not filepath:
+                return
+            try:
+                annotations.reply_annotation(
+                    filepath, ann_id,
+                    author=body.get("author") if isinstance(body.get("author"), dict) else {},
+                    body=body.get("body") or "",
+                    require_live=True,
+                )
+            except FileNotFoundError:
+                self._json_response({"error": "file missing on disk", "fileMissing": True}, 409)
+                return
+            self._json_response({"ok": True})
+
+        elif parsed.path == "/api/annotations/patch":
+            tab_id = body.get("tab", "")
+            filepath = self._live_tab_filepath(tab_id)
+            if not filepath:
+                return
+            req_key = _clean_str(body.get("changeKey"))
+            patches = body.get("patches")
+            if not req_key:
+                self._json_response({"error": "changeKey required"}, 400)
+                return
+            if patches is None:
+                self._json_response({"error": "patches required"}, 400)
+                return
+            try:
+                res = annotations.patch_anchors(
+                    filepath, patches,
+                    expected_source_key=req_key,
+                    require_live=True,
+                )
+            except FileNotFoundError:
+                self._json_response({"error": "file missing on disk", "fileMissing": True}, 409)
+                return
+            except ValueError as e:
+                self._json_response({"error": str(e)}, 400)
+                return
+            if res.get("stale"):
+                self._json_response({
+                    "error": "stale changeKey",
+                    "currentChangeKey": res.get("currentChangeKey"),
+                }, 409)
+                return
+            self._json_response(res)
+
+        elif parsed.path == "/api/review/start":
+            raw_fp = body.get("filepath", "")
+            tab_id = body.get("tab", "")
+            filepath = ""
+            if raw_fp:
+                clean_fp = _clean_str(raw_fp)
+                if not clean_fp:
+                    self._json_response({"error": "invalid filepath"}, 400)
+                    return
+                filepath = clean_fp
+            elif tab_id:
+                clean_tab = _clean_str(tab_id)
+                filepath = self._tab_filepath(clean_tab) if clean_tab else ""
+            if not filepath:
+                self._json_response({"error": "filepath or tab required"}, 400)
+                return
+            filepath = os.path.abspath(os.path.expanduser(filepath))
+            if not os.path.isfile(filepath):
+                self._json_response({"error": f"file not found: {filepath}"}, 404)
+                return
+            wait_mode = bool(body.get("wait", True))
+            token = uuid.uuid4().hex[:12]
+            canon = os.path.realpath(filepath)
+            data, _ = annotations.read(filepath, quarantine=False)
+            raw_reviews = data.get("reviews")
+            prior_reviews = raw_reviews if isinstance(raw_reviews, list) else []
+            round_num = len(prior_reviews) + 1
+            now = time.monotonic()
+            with _reviews_lock:
+                self._expire_and_prune_reviews_locked()
+                for prev in _reviews.values():
+                    if prev.get("status") in ("pending", "detached") and os.path.realpath(prev["filepath"]) == canon:
+                        prev["status"] = "superseded"
+                        prev["activate_pending"] = False
+                        prev["ended_at"] = now
+                        prev["event"].set()
+                _reviews[token] = {
+                    "token": token,
+                    "filepath": filepath,
+                    "tab_id": "",
+                    "status": "pending",
+                    "verdict": None,
+                    "summary": "",
+                    "round": round_num,
+                    "created": now,
+                    "ended_at": None,
+                    "last_heartbeat": None,
+                    "wait_mode": wait_mode,
+                    "waiter_active": False,
+                    "waiter_connected": wait_mode,
+                    "wait_deadline": (now + _REVIEW_WAITER_GRACE) if wait_mode else None,
+                    "activate_pending": True,
+                    "event": threading.Event(),
+                }
+            # Register tab after review token is live (so auto-tab eviction
+            # never evicts it) and clear auto flag on existing tabs
+            tab_id, _ = self.get_or_create_tab(filepath, auto=False)
+            with self._tabs_lock:
+                if tab_id in self._tabs:
+                    type(self)._activate_seq += 1
+                    self._tabs[tab_id]["activate_seq"] = type(self)._activate_seq
+            with _reviews_lock:
+                if token in _reviews:
+                    _reviews[token]["tab_id"] = tab_id
+            self._json_response({
+                "ok": True,
+                "token": token,
+                "tab": tab_id,
+                "filepath": filepath,
+                "round": round_num,
+            })
+
+        elif parsed.path == "/api/review/heartbeat":
+            token = _clean_str(body.get("token", "")) or ""
+            tab_id = _clean_str(body.get("tab", "")) or ""
+            target_fp = self._tab_filepath(tab_id) if (not token and tab_id) else None
+            with _reviews_lock:
+                self._expire_and_prune_reviews_locked()
+                rev = _reviews.get(token) if token else None
+                if rev is None and target_fp:
+                    canon = os.path.realpath(target_fp)
+                    for r in _reviews.values():
+                        if r.get("status") == "pending" and os.path.realpath(r["filepath"]) == canon:
+                            rev = r
+                            break
+                if rev is None:
+                    self._json_response({"error": "review not found"}, 404)
+                    return
+                rev["last_heartbeat"] = time.monotonic()
+                rev["activate_pending"] = False
+                status_val = rev["status"]
+            self._json_response({"ok": True, "status": status_val})
+
+        elif parsed.path == "/api/review/dismiss":
+            token = _clean_str(body.get("token", "")) or ""
+            tab_id = _clean_str(body.get("tab", "")) or ""
+            dismiss_all = bool(body.get("all"))
+            count = 0
+            now = time.monotonic()
+            if dismiss_all:
+                count = self._dismiss_reviews_for_paths(dismiss_all=True)
+            elif token:
+                with _reviews_lock:
+                    rev = _reviews.get(token)
+                    if rev and rev.get("status") == "pending":
+                        rev["status"] = "dismissed"
+                        rev["activate_pending"] = False
+                        rev["ended_at"] = now
+                        rev["event"].set()
+                        count = 1
+            elif tab_id:
+                fp = self._tab_filepath(tab_id)
+                if fp:
+                    count = self._dismiss_reviews_for_paths([fp])
+            self._json_response({"ok": True, "dismissed": count})
+
+        elif parsed.path == "/api/review/detach":
+            token = _clean_str(body.get("token", "")) or ""
+            now = time.monotonic()
+            with _reviews_lock:
+                rev = _reviews.get(token) if token else None
+                if rev and rev.get("status") == "pending":
+                    rev["status"] = "detached"
+                    rev["waiter_connected"] = False
+                    rev["activate_pending"] = False
+                    rev["ended_at"] = now
+                    rev["event"].set()
+            self._json_response({"ok": True})
+
+        elif parsed.path == "/api/review/verdict":
+            token = _clean_str(body.get("token", "")) or ""
+            tab_id = _clean_str(body.get("tab", "")) or ""
+            raw_verdict = body.get("verdict")
+            verdict = raw_verdict.strip().lower() if isinstance(raw_verdict, str) else ""
+            raw_summary = body.get("summary")
+            summary = raw_summary.strip() if isinstance(raw_summary, str) else ""
+            if verdict not in _VALID_VERDICTS:
+                self._json_response({
+                    "error": f"verdict must be one of {sorted(_VALID_VERDICTS)}"
+                }, 400)
+                return
+
+            rev = None
+            prev_status = None
+            filepath = None
+            with _reviews_lock:
+                self._expire_and_prune_reviews_locked()
+                if token:
+                    rev = _reviews.get(token)
+                elif tab_id:
+                    fp_lookup = self._tab_filepath(tab_id)
+                    if fp_lookup:
+                        canon_lookup = os.path.realpath(fp_lookup)
+                        for r in _reviews.values():
+                            if r.get("status") == "pending" and os.path.realpath(r["filepath"]) == canon_lookup:
+                                rev = r
+                                break
+                if rev is not None:
+                    cur_st = rev.get("status")
+                    if cur_st == "superseded":
+                        self._json_response({"error": "review superseded"}, 409)
+                        return
+                    if cur_st in ("decided", "dismissed", "deciding"):
+                        self._json_response({"error": f"review already {cur_st}"}, 409)
+                        return
+                    prev_status = cur_st
+                    rev["status"] = "deciding"
+                    filepath = rev["filepath"]
+
+            def _restore_rev():
+                if rev is not None and prev_status is not None:
+                    with _reviews_lock:
+                        if rev.get("status") == "deciding":
+                            rev["status"] = prev_status
+
+            if not filepath and tab_id:
+                filepath = self._live_tab_filepath(tab_id)
+                if not filepath:
+                    _restore_rev()
+                    return
+            if not filepath:
+                _restore_rev()
+                self._json_response({"error": "review or tab not found"}, 404)
+                return
+            if not os.path.isfile(filepath):
+                _restore_rev()
+                self._json_response({"error": "file missing on disk", "fileMissing": True}, 409)
+                return
+
+            try:
+                with annotations.locked(filepath):
+                    if not os.path.isfile(filepath):
+                        _restore_rev()
+                        self._json_response({"error": "file missing on disk", "fileMissing": True}, 409)
+                        return
+                    data, _ = annotations.read(filepath)
+                    pre_fb = feedback.build_feedback(filepath, sidecar_data=data)
+                    if verdict in ("changes-requested", "approved-with-notes"):
+                        if not summary and len(pre_fb.get("notes", [])) == 0:
+                            _restore_rev()
+                            self._json_response({
+                                "error": f"{verdict} requires at least one open note or a summary"
+                            }, 400)
+                            return
+
+                    if not isinstance(data.get("reviews"), list):
+                        data["reviews"] = []
+                    reviews_list = data["reviews"]
+                    round_num = len(reviews_list) + 1
+                    reviews_list.append({
+                        "token": (rev["token"] if rev else token) or uuid.uuid4().hex[:12],
+                        "round": round_num,
+                        "verdict": verdict,
+                        "summary": summary,
+                        "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                        "sourceKey": pre_fb.get("sourceKey", "0:0"),
+                        "openNoteCount": len(pre_fb.get("notes", [])),
+                    })
+                    annotations.write(filepath, data)
+                    final_fb = feedback.build_feedback(
+                        filepath, verdict=verdict, summary=summary,
+                        round_num=round_num, sidecar_data=data,
+                    )
+            except BaseException:
+                _restore_rev()
+                raise
+
+            if rev is not None:
+                with _reviews_lock:
+                    rev["status"] = "decided"
+                    rev["verdict"] = verdict
+                    rev["summary"] = summary
+                    rev["round"] = round_num
+                    rev["activate_pending"] = False
+                    rev["ended_at"] = time.monotonic()
+                    rev["event"].set()
+
+            self._json_response({
+                "ok": True,
+                "verdict": verdict,
+                "round": round_num,
+                "feedback": final_fb,
+                "markdown": feedback.format_markdown(final_fb),
+            })
+
+        elif parsed.path == "/api/baseline":
+            tab_id = _clean_str(body.get("tab", "")) or ""
+            raw_win = body.get("window")
+            window_key = str(raw_win if raw_win else f"port:{self._server_port}")[:128]
+            version_ref = body.get("hash") or None
+            tab = self._refresh_tab(tab_id) if tab_id else None
+            if not tab:
                 self._json_response({"error": "tab not found"}, 404)
                 return
-            with annotations.locked(filepath):
-                data, _ = annotations.read(filepath)
-                for ann in data["annotations"]:
-                    if ann["id"] == ann_id:
-                        reply = {
-                            "author": body.get("author", {}),
-                            "created": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-                            "body": body.get("body", ""),
-                        }
-                        ann.setdefault("replies", []).append(reply)
-                        break
-                annotations.write(filepath, data)
-            self._json_response({"ok": True})
+            if tab.get("file_missing"):
+                self._json_response({"error": "file missing on disk", "fileMissing": True}, 409)
+                return
+            content_arg = tab.get("content") if tab.get("change_key") is not None else None
+            try:
+                vid = history.set_baseline(
+                    tab["filepath"], window_key,
+                    version_ref=version_ref,
+                    content=content_arg,
+                )
+            except ValueError as e:
+                self._json_response({"error": str(e)}, 400)
+                return
+            except Exception as e:
+                self._json_response({"error": str(e)}, 500)
+                return
+            if vid is None:
+                self._json_response({"error": "version not found"}, 404)
+                return
+            self._json_response({"ok": True, "hash": vid, "window": window_key})
 
         elif parsed.path == "/api/delete-annotation":
             tab_id = body.get("tab", "")
-            ann_id = body.get("id", "")
-            filepath = self._tab_filepath(tab_id)
+            ann_id = _clean_str(body.get("id", "")) or ""
+            filepath = self._live_tab_filepath(tab_id)
             if not filepath:
-                self._json_response({"error": "tab not found"}, 404)
                 return
-            with annotations.locked(filepath):
-                data, _ = annotations.read(filepath)
-                data["annotations"] = [a for a in data["annotations"] if a["id"] != ann_id]
-                annotations.write(filepath, data)
+            try:
+                removed = annotations.delete_annotation(filepath, ann_id, require_live=True)
+            except FileNotFoundError:
+                self._json_response({"error": "file missing on disk", "fileMissing": True}, 409)
+                return
+            if removed and removed.get("type") == "bookmark" and removed.get("bookmarkFile"):
+                try:
+                    bookmarks.delete(
+                        ann_id=removed["id"],
+                        snippet_filename=removed["bookmarkFile"],
+                    )
+                except Exception as e:
+                    print(f"Warning: bookmark cleanup failed for {ann_id}: {e!r}",
+                          file=sys.stderr)
             self._json_response({"ok": True})
 
         elif parsed.path == "/api/save":
@@ -1646,19 +2282,22 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
 
         elif parsed.path == "/api/tags":
             tab_id = body.get("tab", "")
-            tag = body.get("tag", "").strip()
+            tag = (_clean_str(body.get("tag", "")) or "").strip()
             action = body.get("action", "add")
-            filepath = self._tab_filepath(tab_id)
+            filepath = self._live_tab_filepath(tab_id)
             if not filepath:
-                self._json_response({"error": "tab not found"}, 404)
                 return
             if not tag:
                 self._json_response({"error": "tag required"}, 400)
                 return
-            if action == "remove":
-                tags = annotations.remove_tag(filepath, tag)
-            else:
-                tags = annotations.add_tag(filepath, tag)
+            try:
+                if action == "remove":
+                    tags = annotations.remove_tag(filepath, tag, require_live=True)
+                else:
+                    tags = annotations.add_tag(filepath, tag, require_live=True)
+            except FileNotFoundError:
+                self._json_response({"error": "file missing on disk", "fileMissing": True}, 409)
+                return
             self._json_response({"ok": True, "tags": tags})
 
         # ── Workspace endpoints ───────────────────────────────────
@@ -1887,6 +2526,15 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
             base_name = os.path.splitext(os.path.basename(md_path))[0]
             safe_name = base_name.replace('"', '_').replace('\\', '_').replace('\n', '').replace('\r', '')[:128]
 
+            paper = str(body.get("paper") or "letter").strip().lower()
+            if paper not in ("letter", "a4"):
+                self._json_response({"error": "paper must be letter or a4"}, 400)
+                return
+            break_before = _parse_break_before(body.get("breakBefore", ""))
+            if break_before is None:
+                self._json_response({"error": "breakBefore must be h1, h2, or h1,h2"}, 400)
+                return
+
             # macOS save dialog for output path
             output_path = ""
             if platform.system() == "Darwin":
@@ -1919,18 +2567,43 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
 
             # Find Chrome
             from .pdf_export import print_to_pdf
+            from urllib.parse import quote
+
+            footer_flag = bool(body.get("footer", False))
+            page_numbers = bool(body["pageNumbers"]) if "pageNumbers" in body else footer_flag
+            footer_title = str(body.get("footerTitle") or "")
+            if footer_flag and not footer_title:
+                footer_title = base_name
+            show_footer = bool(footer_flag or page_numbers or footer_title)
+            cfg = _read_config()
+            justify = bool(body["justify"]) if "justify" in body else bool(cfg.get("justify"))
+            endnotes = bool(body.get("endnotes", True))
 
             port = self._server_port
-            theme_param = f"&theme={theme}" if theme else ""
-            # The shell renders .pdf-date from ?date= (init.js) — the export
-            # path never passed it, so the stamp was dead code until now
+            eff_theme = theme or cfg.get("theme", "mocha") or "mocha"
+            if eff_theme not in _valid_themes:
+                eff_theme = "mocha"
             export_date = datetime.date.today().isoformat()
-            url = f"http://127.0.0.1:{port}?export=1&tab={target_id}{theme_param}&date={export_date}"
+            url = (
+                f"http://127.0.0.1:{port}?export=1&tab={target_id}&theme={eff_theme}"
+                f"&date={export_date}&paper={paper}"
+                f"&justify={'1' if justify else '0'}"
+            )
+            if show_footer:
+                url += "&footer=1"
+            if break_before:
+                url += f"&break={quote(break_before)}"
+            if endnotes:
+                url += "&endnotes=1"
 
             try:
                 print_to_pdf(
                     page_url=url,
                     output_path=output_path,
+                    paper=paper,
+                    page_numbers=page_numbers,
+                    footer_title=footer_title,
+                    theme=eff_theme,
                 )
                 self._json_response({
                     "ok": True,

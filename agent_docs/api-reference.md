@@ -1,6 +1,6 @@
 # API Reference
 
-All endpoints served by `server.py:PreviewHandler`. 50 endpoints total (21 GET, 29 POST).
+All endpoints served by `server.py:PreviewHandler`. 61 routes total (24 GET including `/` and static serving, 37 POST).
 
 ## Transport
 
@@ -12,9 +12,20 @@ HTTP/1.1 with keep-alive (30 s idle timeout). Every response body carries `Conte
 Returns the full HTML shell (assembled by `template.py`). All JS and CSS are inlined.
 
 ### `GET /api/tabs`
-Returns JSON array of open tabs.
+Returns JSON array of open tabs. Strictly read-only (never mutates server state). Optional fields appear when a tab was activated (`activateSeq`) or has an active review (`reviewPending`, `reviewToken`, `reviewRound`, `activate`).
 ```json
-[{ "id": "abc123", "filepath": "/path/to/file.md", "filename": "file.md" }]
+[
+  {
+    "id": "abc123",
+    "filepath": "/path/to/file.md",
+    "filename": "file.md",
+    "activateSeq": 3,
+    "reviewPending": true,
+    "reviewToken": "a1b2c3d4e5f6",
+    "reviewRound": 1,
+    "activate": true
+  }
+]
 ```
 
 ### `GET /api/content?tab={id}[&since={changeKey}]`
@@ -38,16 +49,38 @@ Stat-only change probe — no file read. Used by edit mode to watch for external
 ```
 A stat failure that isn't deletion reports `statError: "<ExceptionName>"` instead of masquerading as no-change.
 
-### `GET /api/annotations?tab={id}`
-Loads annotations from sidecar JSON. Orphan cleanup runs only when the document changed since the last cleanup (never a sidecar rewrite on an idle poll).
+### `GET /api/annotations?tab={id}[&since={changeKey}][&include_resolved=1]`
+Loads annotations from sidecar JSON. Read-only: a note whose anchor no longer matches the document is returned like any other, and no poll rewrites the sidecar. When `since` matches the sidecar's current `changeKey` (`st_mtime_ns:size`, or `active|resolved` when `include_resolved=1`) and no corrupt notice is pending, answers `{ "unchanged": true, "changeKey": "..." }` without reading the file. When `include_resolved=1`, also returns `"resolved": [...]` from `.annotations.resolved.json`.
 ```json
 {
   "annotations": [{ "id": "...", "anchor": {...}, "author": {...}, "body": "...", "type": "comment", "resolved": false, "replies": [] }],
+  "resolved": [],
   "mtime": 1708099200.0,
+  "changeKey": "1708099200123456789:512",
   "corruptBackup": "/path/doc.md.annotations.json.corrupt-1788721217"
 }
 ```
 `corruptBackup` appears once after an unparseable sidecar was quarantined (the next write starts a fresh file; the quarantined copy is never touched).
+
+### `GET /api/feedback?tab={id}[&include_ai=1]`
+Returns structured review feedback for the tab's document from `dabarat/feedback.py` (identical to `dabarat --feedback`), plus a pre-rendered `"markdown"` string (used by CLI, verdict responses, and plan 002's palette command).
+```json
+{
+  "verdict": "none",
+  "summary": "",
+  "file": "plan.md",
+  "sourceKey": "1764698580000000000:48211",
+  "round": 1,
+  "notes": [{ "id": "a3f9", "type": "suggestion", "author": "Tom", "lines": [10, 11], "linesKey": "...", "stale": false, "round": 1, "section": "Weak points", "quote": "...", "comment": "...", "replies": [] }],
+  "markdown": "verdict: none\n# Review: plan.md\n..."
+}
+```
+
+### `GET /api/baseline?tab={id}[&window={key}]`
+Returns the last version shown by `window` (defaults to `port:<port>`) for the tab's file, served from SQLite `versions.db`. Returns `{ "hash": null, "content": null, "window": "..." }` if no baseline has been recorded yet.
+
+### `GET /api/review/wait?token={token}[&timeout={seconds}]`
+Long-polls (up to 25 s per request) until review `token` leaves `pending` status (`decided`, `dismissed`, `superseded`, `detached`). Used by `dabarat --review --wait`.
 
 ### `GET /api/tags?tab={id}`
 Returns tags array for a tab.
@@ -110,18 +143,6 @@ Returns the global activity feed — most recent versions across all files in th
 { "versions": [{ "hash": "42", "date": "2026-02-18T...", "source": "save", "filepath": "/path/file.md", "filename": "file.md" }] }
 ```
 
-### `POST /api/version/pin`
-Toggles the pinned state on a version.
-```json
-{ "tab": "abc123", "hash": "42" }
-```
-
-### `POST /api/version/label`
-Sets or clears a label on a version.
-```json
-{ "tab": "abc123", "hash": "42", "label": "before refactor" }
-```
-
 ### `GET /api/browse-dir?path={dir}`
 Returns enriched directory listing with rich metadata for workspace cards. Results are cached in-memory with thread-safe locking; the key is `(dir_path, sorted (name, mtime_ns, size) tuples)` so same-second and size-only rewrites invalidate. Each file under 1 MB is read once; version counts come from a single batched `history.version_summaries` query.
 ```json
@@ -152,13 +173,16 @@ Returns enriched directory listing with rich metadata for workspace cards. Resul
 Metadata extraction (word count, summary, preview, image) gated behind 1MB file size check. A top-level `partial: <n>` counts per-file extraction failures (unreadable file, bad frontmatter, version lookup) — the listing is still returned.
 
 ### `GET /api/workspace`
-Returns the active workspace JSON, or `null` if no workspace is active.
+Returns the active workspace object and its disk path, or `null` values if no workspace is active.
 ```json
 {
-  "version": "1.0",
-  "name": "My Research",
-  "folders": [{ "path": "/abs/path", "name": "Sources" }],
-  "files": [{ "path": "/abs/path/README.md" }]
+  "workspace": {
+    "version": "1.0",
+    "name": "My Research",
+    "folders": [{ "path": "/abs/path", "name": "Sources" }],
+    "files": [{ "path": "/abs/path/README.md" }]
+  },
+  "path": "/abs/path/research.dabarat-workspace"
 }
 ```
 
@@ -208,12 +232,12 @@ Serves static files relative to the directories of open tabs. Used for images re
 ## POST Endpoints
 
 ### `POST /api/add`
-Opens a file as a new tab. Resolves relative paths against existing tab directories. `auto: true` marks the tab as automation-pushed (hooks); auto tabs are capped at `MAX_AUTO_TABS` (env `DABARAT_MAX_AUTO_TABS`, default 30), oldest evicted on insert. User-opened tabs are never counted or evicted, and a save through `/api/save` clears the flag.
+Opens a file as a new tab. When `filepath` is relative and `tab` (or `fromTab`) is provided, resolves against THAT tab's directory (never silently falling back to the first tab; 404 if unknown). `auto: true` marks the tab as automation-pushed (hooks); auto tabs are capped at `MAX_AUTO_TABS` (env `DABARAT_MAX_AUTO_TABS`, default 30), oldest evicted on insert (tabs under pending review are exempt). `activate: true` advances the server's monotonic `activateSeq` counter on that tab (read non-destructively via `GET /api/tabs`) so running windows switch to it once.
 ```json
 // Request
-{ "filepath": "other-file.md", "auto": false }
+{ "filepath": "other-file.md", "tab": "abc123", "auto": false, "activate": false }
 // Response
-{ "id": "abc123", "filepath": "/absolute/path/other-file.md", "filename": "other-file.md" }
+{ "id": "abc123", "filepath": "/absolute/path/other-file.md", "filename": "other-file.md", "activateSeq": 3 }
 ```
 
 ### `POST /api/close`
@@ -261,10 +285,44 @@ Creates a new annotation. If type is `bookmark`, also persists to `~/.claude/boo
 Types: `comment`, `question`, `suggestion`, `important`, `bookmark`
 
 ### `POST /api/resolve`
-Toggles resolved state. Resolved annotations are archived to `file.md.annotations.resolved.json`.
+Toggles resolved state (returns 409 `fileMissing` on ghost tabs). Resolved annotations are archived to `file.md.annotations.resolved.json`.
 ```json
 { "tab": "abc123", "id": "annotation-id" }
 ```
+
+### `POST /api/reopen`
+Moves a resolved annotation from `.annotations.resolved.json` back into the active sidecar, dropping duplicate ids across both files (writes active first, then archive). Returns 409 on ghost tabs, 404 if not found.
+```json
+// Request
+{ "tab": "abc123", "id": "annotation-id" }
+// Response
+{ "ok": true, "annotation": { "id": "annotation-id", "resolved": false } }
+```
+
+### `POST /api/annotations/patch`
+Refreshes v2 anchor fields (`v`, `prefix`, `suffix`, `headingText`, `pos`, `lines`, `linesKey`, `placedText`) by annotation id under the cross-process lock. Rejects stale `changeKey` with 409, skips deleted note ids (cannot resurrect deleted notes), never modifies `anchor.text`, and skips writing the sidecar if nothing changed.
+```json
+// Request
+{ "tab": "abc123", "changeKey": "1764698580000000000:48211", "patches": { "a3f9": { "pos": 10432, "lines": [142, 143], "linesKey": "1764698580000000000:48211", "placedText": null } } }
+// Response
+{ "ok": true, "updated": 1, "skipped": 0, "written": true, "changeKey": "..." }
+```
+
+### `POST /api/baseline`
+Records the last-shown version for a window + file in SQLite (`versions.db`). Defaults to the file's latest version (creating one if none exists yet).
+```json
+// Request
+{ "tab": "abc123", "hash": "42", "window": "port:3031" }
+// Response
+{ "ok": true, "hash": "42", "window": "port:3031" }
+```
+
+### Review Protocol Endpoints (`POST /api/review/*`)
+- **`POST /api/review/start`** `{ "filepath": "/abs/doc.md" }` (or `{ "tab": "..." }`): opens/reuses tab, supersedes any prior pending review for the same file (waiter exits 6), returns `{ "ok": true, "token": "...", "tab": "...", "round": 1 }`.
+- **`POST /api/review/verdict`** `{ "token"?: "...", "tab"?: "...", "verdict": "approved"|"approved-with-notes"|"changes-requested", "summary"?: "..." }`: validates non-empty notes or summary for `changes-requested` / `approved-with-notes` (400), persists verdict to `reviews[]` in the sidecar (even if the CLI waiter detached), wakes waiter, and returns feedback + markdown.
+- **`POST /api/review/heartbeat`** `{ "token": "..." }`: records browser liveness and clears the tab's `activate` flag.
+- **`POST /api/review/dismiss`** `{ "token"?: "...", "tab"?: "...", "all"?: true }`: marks pending review(s) dismissed (waiter exits 4); accepts `sendBeacon` on `pagehide`.
+- **`POST /api/review/detach`** `{ "token": "..." }`: marks pending review detached when a waiting CLI exits/times out.
 
 ### `POST /api/reply`
 Adds a threaded reply to an existing annotation.
@@ -284,29 +342,41 @@ Permanently deletes an annotation.
 ```
 
 ### `POST /api/save`
-Saves edited content to file (atomic write via tempfile + `os.replace`). Auto-commits to git version history.
+Saves edited content to file (atomic write via tempfile + `os.replace`). Snapshots pre-existing disk state and records a new version in SQLite version history (`~/.dabarat/versions.db`).
 ```json
 // Request
 { "tab": "abc123", "content": "# Updated content\n...", "baseChangeKey": "1708099200123456789:3200" }
 // Response
-{ "ok": true, "mtime": 1708099200.0, "changeKey": "1708099201987654321:3210", "version": "abc123" }
+{ "ok": true, "mtime": 1708099200.0, "changeKey": "1708099201987654321:3210", "version": "42" }
 ```
 Max content size: 10 MB. `baseChangeKey` is optional optimistic concurrency: when present and the file on disk no longer matches, the server answers `409 { "error": "conflict", "message": "...", "currentChangeKey": "..." }`; when the file was deleted the 409 carries `fileMissing: true` (recreation requires the client's explicit confirm). Retry without `baseChangeKey` to force-overwrite/recreate. The check-then-write runs under a server-side write lock shared with `/api/restore` and `/api/rename`, and the returned `changeKey` is the `fstat` of the exact bytes written.
 
 ### `POST /api/restore`
-Restores file to a previous git version.
+Restores file to a previous SQLite version.
 ```json
 // Request
-{ "tab": "abc123", "hash": "abc123" }
+{ "tab": "abc123", "hash": "42" }
 // Response
 { "ok": true, "content": "# Restored content\n...", "mtime": 1708099200.0, "changeKey": "1708099200123456789:3200" }
 ```
 
+### `POST /api/version/pin`
+Toggles the pinned state on a version.
+```json
+{ "tab": "abc123", "hash": "42" }
+```
+
+### `POST /api/version/label`
+Sets or clears a label on a version.
+```json
+{ "tab": "abc123", "hash": "42", "label": "before refactor" }
+```
+
 ### `POST /api/config`
-Updates user config in `~/.dabarat/config.json`. Merges with existing config (atomic write via tempfile + `os.replace`). Currently accepts `theme` key only; unknown themes return 400.
+Updates user config in `~/.dabarat/config.json`. Merges with existing config (atomic write via tempfile + `os.replace`). Accepts `theme` (validated against the 8 themes + `_custom`), `justify` (boolean), and `single_keys` (boolean); invalid values return 400.
 ```json
 // Request
-{ "theme": "ink" }
+{ "theme": "ink", "justify": false, "single_keys": true }
 // Response
 { "ok": true }
 ```
@@ -335,7 +405,7 @@ Creates or overwrites a `.dabarat-workspace` file. Sets active workspace server-
 // Request
 { "path": "/abs/path/research.dabarat-workspace", "data": { "version": "1.0", "name": "Research", "folders": [], "files": [] } }
 // Response
-{ "ok": true }
+{ "ok": true, "path": "/abs/path/research.dabarat-workspace" }
 ```
 
 ### `POST /api/workspace/open`
@@ -410,10 +480,20 @@ Opens macOS native file picker dialog (restricted to markdown files).
 ```
 
 ### `POST /api/export-pdf`
-Exports the active tab as a PDF via headless Chrome. Opens macOS save dialog for output path. Preserves the active Catppuccin theme (dark themes produce dark PDFs).
+Exports the active tab as a PDF via headless Chrome. Opens macOS save dialog for output path. Preserves the active theme and supports paper size, page numbers/title footer, heading page breaks, justify, and open-note endnotes.
 ```json
 // Request (all fields optional)
-{ "tab": "abc123", "theme": "mocha" }
+{
+  "tab": "abc123",
+  "theme": "mocha",
+  "paper": "letter",
+  "pageNumbers": false,
+  "footer": false,
+  "footerTitle": "",
+  "breakBefore": "h2",
+  "justify": false,
+  "endnotes": true
+}
 
 // Response (success)
 { "ok": true, "path": "/Users/tom/Documents/README.pdf", "filename": "README.pdf" }

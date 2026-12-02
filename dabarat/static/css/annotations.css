@@ -269,36 +269,60 @@
 
 /* Annotation highlight in content — Google Docs style */
 mark.annotation-highlight {
-  background: rgba(var(--ctp-yellow-rgb), 0.25);
+  /* Type is carried twice: the wash (--ann-<type>-rgb) and an underline in
+     the type's ink with its own line style. No theme separates five washes
+     by color alone, and under red-green deficiency they merge, so the line
+     style is the cue that survives (docs/plans/2026-12-02-002, Track 5). */
+  --ann-rgb: var(--ann-comment-rgb);
+  --ann-ink: var(--ann-comment-ink);
+  --ann-line: solid;
+  background: rgba(var(--ann-rgb), 0.20);
   border-bottom: none;
   border-radius: var(--radius-xs);
   color: inherit;
   cursor: pointer;
   padding: 1px 0;
+  text-decoration: underline var(--ann-line) var(--ann-ink);
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 0.22em;
+  text-decoration-skip-ink: none;
   transition: background var(--dur-mid);
 }
 mark.annotation-highlight:hover {
-  background: rgba(var(--ctp-yellow-rgb), 0.45);
+  background: rgba(var(--ann-rgb), 0.38);
 }
 mark.annotation-highlight.pulse {
   animation: annPulse 0.6s ease;
 }
 @keyframes annPulse {
-  0% { background: rgba(var(--ctp-yellow-rgb), 0.55); }
-  100% { background: rgba(var(--ctp-yellow-rgb), 0.25); }
+  0% { background: rgba(var(--ann-rgb), 0.55); }
+  100% { background: rgba(var(--ann-rgb), 0.22); }
 }
 
 /* Highlight color by annotation type */
-mark.annotation-highlight[data-type="comment"]    { background: rgba(var(--ctp-yellow-rgb), 0.25); }
-mark.annotation-highlight[data-type="comment"]:hover    { background: rgba(var(--ctp-yellow-rgb), 0.45); }
-mark.annotation-highlight[data-type="question"]   { background: rgba(var(--ctp-blue-rgb), 0.20); }
-mark.annotation-highlight[data-type="question"]:hover   { background: rgba(var(--ctp-blue-rgb), 0.38); }
-mark.annotation-highlight[data-type="suggestion"]  { background: rgba(var(--ctp-green-rgb), 0.20); }
-mark.annotation-highlight[data-type="suggestion"]:hover  { background: rgba(var(--ctp-green-rgb), 0.38); }
-mark.annotation-highlight[data-type="important"]  { background: rgba(var(--ctp-peach-rgb), 0.20); }
-mark.annotation-highlight[data-type="important"]:hover  { background: rgba(var(--ctp-peach-rgb), 0.38); }
-mark.annotation-highlight[data-type="bookmark"]   { background: rgba(var(--ctp-mauve-rgb), 0.20); }
-mark.annotation-highlight[data-type="bookmark"]:hover   { background: rgba(var(--ctp-mauve-rgb), 0.38); }
+mark.annotation-highlight[data-type="comment"]    { --ann-rgb: var(--ann-comment-rgb);    --ann-ink: var(--ann-comment-ink);    --ann-line: solid;  background: rgba(var(--ann-rgb), 0.25); }
+mark.annotation-highlight[data-type="comment"]:hover { background: rgba(var(--ann-rgb), 0.45); }
+mark.annotation-highlight[data-type="question"]   { --ann-rgb: var(--ann-question-rgb);   --ann-ink: var(--ann-question-ink);   --ann-line: dotted; }
+mark.annotation-highlight[data-type="suggestion"] { --ann-rgb: var(--ann-suggestion-rgb); --ann-ink: var(--ann-suggestion-ink); --ann-line: dashed; }
+mark.annotation-highlight[data-type="important"]  { --ann-rgb: var(--ann-important-rgb);  --ann-ink: var(--ann-important-ink);  --ann-line: double; }
+mark.annotation-highlight[data-type="bookmark"]   { --ann-rgb: var(--ann-bookmark-rgb);   --ann-ink: var(--ann-bookmark-ink);   --ann-line: wavy; }
+
+/* Forced colors (Windows High Contrast) drops author backgrounds, which
+   would erase every highlight: restate it in system colors and keep the
+   line style as the type cue. */
+@media (forced-colors: active) {
+  /* [data-type] and :hover variants match the specificity of the per-type
+     rules above, which would otherwise keep their author wash */
+  mark.annotation-highlight,
+  mark.annotation-highlight:hover,
+  mark.annotation-highlight[data-type],
+  mark.annotation-highlight[data-type]:hover {
+    forced-color-adjust: none;
+    background: Mark;
+    color: MarkText;
+    text-decoration-color: Highlight;
+  }
+}
 
 /* Annotation type picker in form */
 .ann-type-picker {
@@ -325,11 +349,11 @@ mark.annotation-highlight[data-type="bookmark"]:hover   { background: rgba(var(-
 .ann-type-btn i { font-size: 12px; }
 .ann-type-btn:hover { border-color: var(--ctp-overlay0); color: var(--ctp-text); }
 .ann-type-btn.selected { border-color: var(--type-color); color: var(--type-color); background: var(--type-bg); }
-.ann-type-btn[data-type="comment"]    { --type-color: var(--ctp-yellow); --type-bg: rgba(var(--ctp-yellow-rgb), 0.10); }
-.ann-type-btn[data-type="question"]   { --type-color: var(--ctp-blue);   --type-bg: rgba(var(--ctp-blue-rgb), 0.10); }
-.ann-type-btn[data-type="suggestion"] { --type-color: var(--ctp-green);  --type-bg: rgba(var(--ctp-green-rgb), 0.10); }
-.ann-type-btn[data-type="important"]  { --type-color: var(--ctp-peach);  --type-bg: rgba(var(--ctp-peach-rgb), 0.10); }
-.ann-type-btn[data-type="bookmark"]   { --type-color: var(--ctp-mauve);  --type-bg: rgba(var(--ctp-mauve-rgb), 0.10); }
+.ann-type-btn[data-type="comment"]    { --type-color: var(--ann-comment-ink);    --type-bg: rgba(var(--ann-comment-rgb), 0.10); }
+.ann-type-btn[data-type="question"]   { --type-color: var(--ann-question-ink);   --type-bg: rgba(var(--ann-question-rgb), 0.10); }
+.ann-type-btn[data-type="suggestion"] { --type-color: var(--ann-suggestion-ink); --type-bg: rgba(var(--ann-suggestion-rgb), 0.10); }
+.ann-type-btn[data-type="important"]  { --type-color: var(--ann-important-ink);  --type-bg: rgba(var(--ann-important-rgb), 0.10); }
+.ann-type-btn[data-type="bookmark"]   { --type-color: var(--ann-bookmark-ink);   --type-bg: rgba(var(--ann-bookmark-rgb), 0.10); }
 
 /* Type icon in annotation bubble */
 .ann-type-icon {
@@ -337,18 +361,18 @@ mark.annotation-highlight[data-type="bookmark"]:hover   { background: rgba(var(-
   margin-right: 4px;
 }
 /* Badge role tokens: raw yellow/peach fell to 1.6–3.1:1 on light bubbles */
-.ann-type-icon.comment    { color: var(--badge-yellow-fg); }
-.ann-type-icon.question   { color: var(--badge-blue-fg); }
-.ann-type-icon.suggestion { color: var(--badge-green-fg); }
-.ann-type-icon.important  { color: var(--badge-peach-fg); }
-.ann-type-icon.bookmark   { color: var(--badge-mauve-fg); }
+.ann-type-icon.comment    { color: var(--ann-comment-ink); }
+.ann-type-icon.question   { color: var(--ann-question-ink); }
+.ann-type-icon.suggestion { color: var(--ann-suggestion-ink); }
+.ann-type-icon.important  { color: var(--ann-important-ink); }
+.ann-type-icon.bookmark   { color: var(--ann-bookmark-ink); }
 
 /* Bubble left border accent by type */
-.ann-bubble[data-type="comment"]    { border-left: 3px solid rgba(var(--ctp-yellow-rgb), 0.5); }
-.ann-bubble[data-type="question"]   { border-left: 3px solid rgba(var(--ctp-blue-rgb), 0.5); }
-.ann-bubble[data-type="suggestion"] { border-left: 3px solid rgba(var(--ctp-green-rgb), 0.5); }
-.ann-bubble[data-type="important"]  { border-left: 3px solid rgba(var(--ctp-peach-rgb), 0.5); }
-.ann-bubble[data-type="bookmark"]   { border-left: 3px solid rgba(var(--ctp-mauve-rgb), 0.5); }
+.ann-bubble[data-type="comment"]    { border-left: 3px solid rgba(var(--ann-comment-rgb), 0.5); }
+.ann-bubble[data-type="question"]   { border-left: 3px solid rgba(var(--ann-question-rgb), 0.5); }
+.ann-bubble[data-type="suggestion"] { border-left: 3px solid rgba(var(--ann-suggestion-rgb), 0.5); }
+.ann-bubble[data-type="important"]  { border-left: 3px solid rgba(var(--ann-important-rgb), 0.5); }
+.ann-bubble[data-type="bookmark"]   { border-left: 3px solid rgba(var(--ann-bookmark-rgb), 0.5); }
 
 /* Annotate carousel — appears on text selection */
 #annotate-carousel {
@@ -395,11 +419,11 @@ mark.annotation-highlight[data-type="bookmark"]:hover   { background: rgba(var(-
 }
 .carousel-btn:active { transform: scale(0.95); }
 
-.carousel-btn[data-type="comment"]    { --btn-type-color: var(--ctp-yellow); --btn-type-bg: rgba(var(--ctp-yellow-rgb), 0.12); }
-.carousel-btn[data-type="question"]   { --btn-type-color: var(--ctp-blue);   --btn-type-bg: rgba(var(--ctp-blue-rgb), 0.12); }
-.carousel-btn[data-type="suggestion"] { --btn-type-color: var(--ctp-green);  --btn-type-bg: rgba(var(--ctp-green-rgb), 0.12); }
-.carousel-btn[data-type="important"]  { --btn-type-color: var(--ctp-peach);  --btn-type-bg: rgba(var(--ctp-peach-rgb), 0.12); }
-.carousel-btn[data-type="bookmark"]   { --btn-type-color: var(--ctp-mauve);  --btn-type-bg: rgba(var(--ctp-mauve-rgb), 0.12); }
+.carousel-btn[data-type="comment"]    { --btn-type-color: var(--ann-comment-ink);    --btn-type-bg: rgba(var(--ann-comment-rgb), 0.12); }
+.carousel-btn[data-type="question"]   { --btn-type-color: var(--ann-question-ink);   --btn-type-bg: rgba(var(--ann-question-rgb), 0.12); }
+.carousel-btn[data-type="suggestion"] { --btn-type-color: var(--ann-suggestion-ink); --btn-type-bg: rgba(var(--ann-suggestion-rgb), 0.12); }
+.carousel-btn[data-type="important"]  { --btn-type-color: var(--ann-important-ink);  --btn-type-bg: rgba(var(--ann-important-rgb), 0.12); }
+.carousel-btn[data-type="bookmark"]   { --btn-type-color: var(--ann-bookmark-ink);   --btn-type-bg: rgba(var(--ann-bookmark-rgb), 0.12); }
 
 @keyframes carouselPop {
   from { transform: scale(0.7) translateY(4px); opacity: 0; }

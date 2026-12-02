@@ -152,10 +152,16 @@ function toggleJustify() {
 }
 
 (function _restoreJustify() {
-  const stored = localStorage.getItem('dabarat-justify');
-  const on = stored !== null
-    ? stored === '1'
-    : !!(window.DABARAT_CONFIG && window.DABARAT_CONFIG.justify);
+  const qp = new URLSearchParams(window.location.search).get('justify');
+  if (qp === '1' || qp === 'true') { applyJustify(true); return; }
+  if (qp === '0' || qp === 'false') { applyJustify(false); return; }
+  /* ~/.dabarat/config.json (injected into DABARAT_CONFIG) is the cross-port
+     source of truth; fall back to localStorage only if absent. */
+  const hasCfg = window.DABARAT_CONFIG && typeof window.DABARAT_CONFIG.justify === 'boolean';
+  const on = hasCfg
+    ? window.DABARAT_CONFIG.justify
+    : localStorage.getItem('dabarat-justify') === '1';
+  if (hasCfg) localStorage.setItem('dabarat-justify', on ? '1' : '');
   if (on) applyJustify(true);
 })();
 

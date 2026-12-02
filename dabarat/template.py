@@ -67,7 +67,7 @@ def _get_bundle():
         return _bundle["css"], _bundle["js"], _bundle["palette"]
 
 
-def get_html(title="dabarat", default_author="Tom", server_theme="", server_justify=False, port=3031):
+def get_html(title="dabarat", default_author="Tom", server_theme="", server_justify=False, server_single_keys=True, port=3031):
     css, js, palette_js = _get_bundle()
 
     return f"""<!DOCTYPE html>
@@ -146,7 +146,7 @@ def get_html(title="dabarat", default_author="Tom", server_theme="", server_just
 {css}
 </style>
 <script>
-  window.DABARAT_CONFIG = {{ defaultAuthor: {json.dumps(default_author)}, justify: {json.dumps(bool(server_justify))}, port: {json.dumps(int(port))} }};
+  window.DABARAT_CONFIG = {{ defaultAuthor: {json.dumps(default_author)}, justify: {json.dumps(bool(server_justify))}, singleKeys: {json.dumps(bool(server_single_keys))}, port: {json.dumps(int(port))} }};
 </script>
 </head>
 <body>

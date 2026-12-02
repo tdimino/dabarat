@@ -6,11 +6,36 @@ to call Page.printToPDF with explicit margin control. Zero dependencies
 """
 
 import base64
+import html as _html
 import http.client
 import json
 import os
 import subprocess
 import time
+
+_PAPER_SIZES = {
+    "letter": (8.5, 11.0),
+    "a4": (8.27, 11.69),
+}
+_LIGHT_THEMES = frozenset(("latte", "vellum", "rose-pine-dawn", "tokyo-light"))
+
+
+def _build_footer_template(footer_title="", page_numbers=False, theme="mocha"):
+    """Build a CDP printToPDF footerTemplate with optional title and page numbers."""
+    ink = "#5c5f74" if theme in _LIGHT_THEMES else "#9399b2"
+    title_html = _html.escape(footer_title or "")
+    pages_html = (
+        '<span class="pageNumber"></span> / <span class="totalPages"></span>'
+        if page_numbers else ""
+    )
+    return (
+        '<style>#footer{padding:0!important;margin:0!important;}</style>'
+        '<div style="width:100%;font-family:-apple-system,BlinkMacSystemFont,sans-serif;'
+        f'font-size:8.5px;color:{ink};padding:0 0.6in;box-sizing:border-box;'
+        '-webkit-print-color-adjust:exact;print-color-adjust:exact;'
+        'display:flex;justify-content:space-between;align-items:center;">'
+        f'<span>{title_html}</span><span>{pages_html}</span></div>'
+    )
 
 
 def _find_chrome():
@@ -191,8 +216,10 @@ def _ws_recv(sock):
 def print_to_pdf(page_url, output_path, chrome_path=None,
                  margin_top=0, margin_bottom=0,
                  margin_left=0, margin_right=0,
-                 print_background=True, timeout=30):
-    """Export a page to PDF via CDP with explicit margin control.
+                 print_background=True, timeout=30,
+                 paper="letter", page_numbers=False,
+                 footer_title="", theme="mocha"):
+    """Export a page to PDF via CDP with explicit margin, paper, and footer control.
 
     Args:
         page_url: URL to render (e.g. http://127.0.0.1:3031?theme=mocha&export=1)
@@ -201,10 +228,20 @@ def print_to_pdf(page_url, output_path, chrome_path=None,
         margin_top/bottom/left/right: Page margins in inches
         print_background: Whether to print background colors/images
         timeout: Max seconds to wait for Chrome
+        paper: "letter" or "a4"
+        page_numbers: Include page N / M in footer
+        footer_title: Optional document title shown on the left of the footer
+        theme: Theme name used to match footer text contrast
 
     Returns:
         True on success, raises RuntimeError on failure.
     """
+    paper_key = (paper or "letter").strip().lower()
+    if paper_key not in _PAPER_SIZES:
+        raise ValueError(f"Unsupported paper size: {paper!r} (expected 'letter' or 'a4')")
+    paper_w, paper_h = _PAPER_SIZES[paper_key]
+    show_footer = bool(page_numbers or footer_title)
+    eff_margin_bottom = max(margin_bottom, 0.8) if show_footer else margin_bottom
     chrome = chrome_path or _find_chrome()
     if not chrome:
         raise RuntimeError("Chrome/Chromium not found")
@@ -281,18 +318,26 @@ def print_to_pdf(page_url, output_path, chrome_path=None,
             )
 
         # Call Page.printToPDF via CDP
-        result = _cdp_request(debug_port, "Page.printToPDF", {
+        pdf_params = {
             "printBackground": print_background,
             "preferCSSPageSize": True,
-            "displayHeaderFooter": False,
+            "displayHeaderFooter": show_footer,
             "marginTop": margin_top,
-            "marginBottom": margin_bottom,
+            "marginBottom": eff_margin_bottom,
             "marginLeft": margin_left,
             "marginRight": margin_right,
-            "paperWidth": 8.5,    # letter
-            "paperHeight": 11,
+            "paperWidth": paper_w,
+            "paperHeight": paper_h,
             "scale": 1,
-        })
+        }
+        if show_footer:
+            pdf_params["headerTemplate"] = "<span></span>"
+            pdf_params["footerTemplate"] = _build_footer_template(
+                footer_title=footer_title,
+                page_numbers=page_numbers,
+                theme=theme,
+            )
+        result = _cdp_request(debug_port, "Page.printToPDF", pdf_params)
 
         # Write the PDF
         if "data" not in result:

@@ -18,7 +18,8 @@ AI-native markdown previewer with annotations, bookmarks, and live reload. Zero 
 - **Tab management at scale**—Close Others / Close All (confirmed), `Ctrl+Tab` cycling (`Cmd+Opt+←/→` fallback), middle-click close, and a searchable overflow menu with per-row close for 90-tab sessions. Tabs pushed by automation (`/api/add` with `auto: true`, as the Claude Code plan hook does) are capped at `DABARAT_MAX_AUTO_TABS` (30) so a long-lived window never silts up
 - **Tab reuse with window picker**—launching a new file while the server is running shows a dialog with currently open files; when multiple windows are running, pick which window to add to
 - **Instance monitoring**—status-bar port indicator with a sibling-count badge; its dropdown lists every running window's open files with Focus and Shut Down actions
-- **5 annotation types**—Comment, Question, Suggestion, Important, Bookmark
+- **5 annotation types**—Comment, Question, Suggestion, Important, Bookmark, each with its own highlight colour and underline style (solid, dotted, dashed, double, wavy), so types read apart without relying on colour
+- **OS contrast settings**—"Increase contrast" deepens body and secondary text in every theme; Windows forced colours keeps highlights and their underlines
 - **Selection-based carousel**—select any text, pick an annotation type from the floating UI
 - **Dismissible notes panel**—the × in the panel header hides it at any window width (remembered across reloads) and the floating Notes button brings it back; the Edit/History/Justify floats sit beside the panel, never on top of it
 - **Threaded replies**—reply to any annotation inline

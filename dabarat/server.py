@@ -73,8 +73,10 @@ _workspace_lock = threading.Lock()
 _reviews = {}                  # review_token → review state dict (4e)
 _reviews_lock = threading.Lock()
 _VALID_VERDICTS = frozenset(("approved", "approved-with-notes", "changes-requested"))
-_REVIEW_TERMINAL_TTL = 60.0    # seconds to retain decided/dismissed/superseded tokens
+_REVIEW_LIVE = ("pending", "deciding")   # statuses a waiter keeps waiting through
+_REVIEW_TERMINAL_TTL = 60.0   # seconds to retain decided/dismissed/superseded tokens
 _REVIEW_DETACHED_MAX = 64      # cap on retained detached reviews
+_REVIEW_UNWATCHED_TTL = 12 * 3600.0   # no waiter and no browser heartbeat ever: detach
 _REVIEW_HEARTBEAT_TTL = 90.0   # seconds after last browser heartbeat before assuming crash
 _REVIEW_WAITER_GRACE = 10.0    # seconds between /api/review/wait polls before detaching
 
@@ -174,7 +176,11 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
 
     _tabs = {}
     _tabs_lock = threading.Lock()
-    _activate_seq = 0       # monotonic counter for non-destructive tab activation (2h)
+    # Monotonic counter for non-destructive tab activation (2h). Seeded from
+    # the clock so a restarted server starts above anything the previous
+    # process handed out: a window that outlives the restart keeps its old
+    # high-water mark and would otherwise ignore the next N activations.
+    _activate_seq = time.time_ns() // 1_000_000
     _file_write_lock = threading.Lock()  # serializes save/restore/rename check-then-write
     default_author = "Tom"
     _server_port = 3031
@@ -198,6 +204,9 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
         the flag (see _update_tab_content); user-opened tabs are never
         evicted."""
         canon = os.path.realpath(filepath)
+        # Lock order: `_tabs_lock` and `_reviews_lock` are never held together.
+        # Snapshot the review-protected paths before taking `_tabs_lock`.
+        protected = cls._pending_review_paths() if auto else set()
         with cls._tabs_lock:
             for tid, t in cls._tabs.items():
                 if os.path.realpath(t["filepath"]) == canon:
@@ -215,7 +224,6 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
             if auto:
                 # dict preserves insertion order, so the first auto tabs
                 # are the oldest; tabs with a pending review are exempt (4e)
-                protected = cls._pending_review_paths()
                 auto_ids = [
                     i for i, t in cls._tabs.items()
                     if t.get("auto") and os.path.realpath(t["filepath"]) not in protected
@@ -241,6 +249,30 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
         with cls._tabs_lock:
             tab = cls._tabs.get(tab_id)
             return tab["filepath"] if tab else None
+
+    @classmethod
+    def _activate_tab(cls, tab_id):
+        """Mark a tab as the one windows should switch to. Returns its new
+        activation number, or 0 if the tab is gone."""
+        with cls._tabs_lock:
+            tab = cls._tabs.get(tab_id)
+            if tab is None:
+                return 0
+            cls._activate_seq += 1
+            tab["activate_seq"] = cls._activate_seq
+            return cls._activate_seq
+
+    @classmethod
+    def _remove_tabs(cls, pick):
+        """Close the tabs `pick(open_ids)` names, under one lock acquisition.
+        Returns the closed tabs' filepaths."""
+        with cls._tabs_lock:
+            closed = []
+            for t in pick(list(cls._tabs)):
+                tab = cls._tabs.pop(t, None) if isinstance(t, str) else None
+                if tab is not None:
+                    closed.append(tab["filepath"])
+            return closed
 
     @classmethod
     def _tab_dirs(cls):
@@ -274,6 +306,16 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
                     r["ended_at"] = now
                     r["event"].set()
                     continue
+                # Started without --wait and never seen by a browser: stop
+                # holding the tab (eviction exemption, activate flag). Detached,
+                # not dismissed, so a late verdict still persists.
+                if (not r.get("wait_mode") and hb is None
+                        and (now - r.get("created", now)) > _REVIEW_UNWATCHED_TTL):
+                    r["status"] = "detached"
+                    r["activate_pending"] = False
+                    r["ended_at"] = now
+                    r["event"].set()
+                    continue
             elif st in ("decided", "dismissed", "superseded"):
                 ended = r.get("ended_at") or r.get("created", now)
                 if (now - ended) > _REVIEW_TERMINAL_TTL:
@@ -295,7 +337,7 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
             return {
                 os.path.realpath(r["filepath"])
                 for r in _reviews.values()
-                if r.get("status") == "pending"
+                if r.get("status") in _REVIEW_LIVE
             }
 
     @classmethod
@@ -741,11 +783,14 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
                     return
                 ev = rev["event"]
                 cur_status = rev["status"]
-                if cur_status == "pending":
+                # "deciding" is a verdict mid-write: it either lands as
+                # "decided" or falls back to "pending", so the waiter keeps
+                # waiting through it and never reports it as an outcome
+                if cur_status in _REVIEW_LIVE:
                     rev["waiter_active"] = True
                     rev["wait_deadline"] = None
             peer_gone = False
-            if cur_status == "pending":
+            if cur_status in _REVIEW_LIVE:
                 deadline = time.monotonic() + wait_sec
                 while True:
                     rem = deadline - time.monotonic()
@@ -754,7 +799,7 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
                     ev.wait(timeout=min(0.25, rem))
                     with _reviews_lock:
                         self._expire_and_prune_reviews_locked()
-                        if rev["status"] != "pending":
+                        if rev["status"] not in _REVIEW_LIVE:
                             break
                     # Detect abrupt client disconnect (e.g. SIGKILL) via non-blocking peek
                     try:
@@ -775,11 +820,12 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
                     rev["activate_pending"] = False
                     rev["ended_at"] = time.monotonic()
                     rev["event"].set()
-                elif rev["status"] == "pending":
+                elif rev["status"] in _REVIEW_LIVE:
                     rev["wait_deadline"] = time.monotonic() + _REVIEW_WAITER_GRACE
                 snap = {
                     "token": token,
-                    "status": rev["status"],
+                    # A chunk that ends mid-write reports "pending": poll again
+                    "status": "pending" if rev["status"] == "deciding" else rev["status"],
                     "verdict": rev.get("verdict"),
                     "summary": rev.get("summary", ""),
                     "round": rev.get("round", 1),
@@ -1457,13 +1503,7 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
 
             tab_id, existing = self.get_or_create_tab(
                 filepath, auto=bool(body.get("auto")))
-            act_seq = 0
-            if body.get("activate"):
-                with self._tabs_lock:
-                    if tab_id in self._tabs:
-                        type(self)._activate_seq += 1
-                        act_seq = type(self)._activate_seq
-                        self._tabs[tab_id]["activate_seq"] = act_seq
+            act_seq = self._activate_tab(tab_id) if body.get("activate") else 0
             response = {
                 "id": tab_id,
                 "filename": os.path.basename(filepath),
@@ -1507,17 +1547,9 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
 
         elif parsed.path == "/api/close":
             tab_id = body.get("id", "")
-            closed_path = None
-            with self._tabs_lock:
-                if tab_id in self._tabs:
-                    closed_path = self._tabs[tab_id]["filepath"]
-                    del self._tabs[tab_id]
-                    found = True
-                else:
-                    found = False
-            if found:
-                if closed_path:
-                    self._dismiss_reviews_for_paths([closed_path])
+            closed_paths = self._remove_tabs(lambda open_ids: [tab_id])
+            if closed_paths:
+                self._dismiss_reviews_for_paths(closed_paths)
                 _notify_tabs_changed()
                 self._json_response({"ok": True})
             else:
@@ -1532,21 +1564,16 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
                 return
             keep = set(body.get("keep") or [])
             ids = body.get("ids") or []
-            closed_paths = []
-            with self._tabs_lock:
-                if mode == "ids":
-                    doomed = [t for t in ids if t in self._tabs]
-                else:
-                    # "all" and "others" differ only in the keep list
-                    doomed = [t for t in self._tabs if t not in keep]
-                for t in doomed:
-                    closed_paths.append(self._tabs[t]["filepath"])
-                    del self._tabs[t]
+            if mode == "ids":
+                closed_paths = self._remove_tabs(lambda open_ids: ids)
+            else:
+                # "all" and "others" differ only in the keep list
+                closed_paths = self._remove_tabs(
+                    lambda open_ids: [t for t in open_ids if t not in keep])
             if closed_paths:
                 self._dismiss_reviews_for_paths(closed_paths)
-            if doomed:
                 _notify_tabs_changed()
-            self._json_response({"ok": True, "closed": len(doomed)})
+            self._json_response({"ok": True, "closed": len(closed_paths)})
 
         elif parsed.path == "/api/shutdown":
             server = type(self)._server_ref
@@ -1867,10 +1894,7 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
             # Register tab after review token is live (so auto-tab eviction
             # never evicts it) and clear auto flag on existing tabs
             tab_id, _ = self.get_or_create_tab(filepath, auto=False)
-            with self._tabs_lock:
-                if tab_id in self._tabs:
-                    type(self)._activate_seq += 1
-                    self._tabs[tab_id]["activate_seq"] = type(self)._activate_seq
+            self._activate_tab(tab_id)
             with _reviews_lock:
                 if token in _reviews:
                     _reviews[token]["tab_id"] = tab_id
@@ -1955,12 +1979,14 @@ class PreviewHandler(http.server.BaseHTTPRequestHandler):
             rev = None
             prev_status = None
             filepath = None
+            # Tab lookup takes `_tabs_lock`: do it before `_reviews_lock`
+            # (the two are never held together)
+            fp_lookup = self._tab_filepath(tab_id) if (not token and tab_id) else None
             with _reviews_lock:
                 self._expire_and_prune_reviews_locked()
                 if token:
                     rev = _reviews.get(token)
                 elif tab_id:
-                    fp_lookup = self._tab_filepath(tab_id)
                     if fp_lookup:
                         canon_lookup = os.path.realpath(fp_lookup)
                         for r in _reviews.values():

@@ -69,6 +69,10 @@ def main() -> int:
         with tempfile.TemporaryDirectory(
                 prefix="dabarat-p22-", ignore_cleanup_errors=True) as work_name:
             work = Path(work_name)
+            # Every child here resolves ~/.dabarat and ~/.claude from HOME:
+            # point it at the temp dir so the real stores are never written
+            (work / "home").mkdir()
+            os.environ["HOME"] = str(work / "home")
             doc = work / "plan.md"
             content = (
                 "---\n"

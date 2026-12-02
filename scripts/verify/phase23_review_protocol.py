@@ -5,7 +5,8 @@ Guards every exit code and lifecycle rule in plan 001:
 - V1: Exit 0 (Approve), /api/tabs activate + reviewPending flags, heartbeat ack.
 - V2: Exit 3 (Approve with notes), 400 validation when empty.
 - V3: Exit 2 (Changes requested), 400 validation when empty, feedback on stdout AND stderr.
-- V4: Exit 4 (Dismissed) on tab close (/api/close) and pagehide beacon (/api/review/dismiss).
+- V4: Exit 4 (Dismissed) on tab close (/api/close) and on POST /api/review/dismiss
+      (sent by the check itself; no browser code sends it yet).
 - V5: Exit 5 (--timeout reached).
 - V6: Exit 6 (Superseded by a newer review of the same file).
 - V7: Exit 1 (Error — missing file).
@@ -14,8 +15,17 @@ Guards every exit code and lifecycle rule in plan 001:
 - V9: Tab under pending review is exempt from auto-tab eviction.
 - V10: With no server running, `--review --wait` starts a detached server automatically
        and leaves it running after verdict.
+- V10b: That detached server can still print warnings (corrupt sidecar read answers 200).
+- V10c: `--review --port P` with P held by another process exits 1 at once, starts nothing.
+- V11: Rename mid-review, tab-only verdict, double-submit 409.
+- V12: A review with no waiter and no heartbeat detaches after its TTL.
+- V16: A fresh server process starts its activation counter above a live one's.
+- V13: A verdict that waits on the sidecar lock still exits 0 (never "dismissed").
+- V14: A rejected verdict behind the lock leaves the review pending and the waiter alive.
+- V15: Tab-only verdicts racing auto adds never deadlock the server (runs last).
 
-Private stores only; ~/.dabarat is never touched.
+Private stores only: HOME points at the temp dir for every child process, so
+~/.dabarat is never touched.
 """
 
 from __future__ import annotations
@@ -66,6 +76,11 @@ def cli_env(inst_dir: Path, work: Path) -> dict:
     env = os.environ.copy()
     env["DABARAT_INSTANCE_DIR"] = str(inst_dir)
     env["DABARAT_NO_BROWSER"] = "1"
+    # Every `python -m dabarat` here resolves ~/.dabarat and ~/.claude from
+    # HOME, so point it at the temp dir: the real stores are never touched
+    home = work / "home"
+    home.mkdir(exist_ok=True)
+    env["HOME"] = str(home)
     return env
 
 
@@ -375,6 +390,45 @@ def main() -> int:
                    "V10 (Integration #3) cold --review --wait launches server, returns exit 2 with 2 notes & line spans, server stays open",
                    f"det_ready={det_ready} rc={p10.returncode} still_alive={st_still == 200}")
 
+            # ── V10b: the detached server can still write warnings after its launcher exits ──
+            # A corrupt sidecar makes the server print a warning while it
+            # quarantines; with a dead stderr that print kills the request.
+            st10b, body10b = 0, {}
+            if ti10:
+                Path(str(scen3_doc) + ".annotations.json").write_text("{not json", encoding="utf-8")
+                try:
+                    st10b, body10b = http_json(f"{base_det}/api/annotations?tab={ti10['id']}")
+                except Exception as exc10b:
+                    st10b = repr(exc10b)
+            report(st10b == 200 and bool(body10b.get("corruptBackup")),
+                   "V10b detached server answers a corrupt-sidecar read and reports the backup",
+                   f"st={st10b} corruptBackup={bool(isinstance(body10b, dict) and body10b.get('corruptBackup'))}")
+
+            # ── V10c: --review --port P with P held by another process fails fast, no stray server ──
+            import socket
+            busy = socket.socket()
+            busy.bind(("127.0.0.1", 0))
+            busy.listen(1)
+            busy_port = busy.getsockname()[1]
+            busy_inst = work / "busy_instances"
+            busy_inst.mkdir()
+            busy_env = cli_env(busy_inst, work)
+            t0c = time.monotonic()
+            try:
+                r10c = subprocess.run(
+                    [sys.executable, "-m", "dabarat", "--review", str(doc), "--wait",
+                     "--port", str(busy_port), "--timeout", "2"],
+                    cwd=ROOT, env=busy_env, capture_output=True, text=True, timeout=30)
+                rc10c, err10c = r10c.returncode, r10c.stderr
+            except subprocess.TimeoutExpired:
+                rc10c, err10c = "timeout", ""
+            dt10c = time.monotonic() - t0c
+            busy.close()
+            strays = [p.name for p in busy_inst.iterdir()]
+            report(rc10c == 1 and dt10c < 6.0 and str(busy_port) in err10c and not strays,
+                   "V10c --review on a port held by another process exits 1 at once and starts nothing",
+                   f"rc={rc10c} elapsed={dt10c:.1f}s strays={strays}")
+
             # ── V11: Double-submit verdict -> 409; rename during review + tab-only verdict wakes waiter ──
             ren_rev_doc = work / "rename-during-review.md"
             ren_rev_doc.write_text("# Rename During Review\n\nBody text.\n", encoding="utf-8")
@@ -401,6 +455,160 @@ def main() -> int:
                    and "renamed-mid-review.md" in out11,
                    "V11 rename mid-review + tab-only verdict wakes waiter on new path; double-submit returns 409",
                    f"ren={st_ren11} v1={st_v11} dup={st_dup11} rc={p11.returncode}")
+
+            # ── V12: a review nobody waits on or heartbeats detaches after its TTL ──
+            # (in-process: the expiry sweep is a pure function of the registry)
+            from dabarat import server as srv
+            now12 = time.monotonic()
+
+            def _rev12(age, wait_mode=False, heartbeat=None):
+                return {"token": "x", "filepath": str(doc), "status": "pending",
+                        "created": now12 - age, "ended_at": None,
+                        "last_heartbeat": heartbeat, "wait_mode": wait_mode,
+                        "waiter_active": wait_mode, "wait_deadline": None,
+                        "activate_pending": True, "event": threading.Event()}
+
+            ttl12 = getattr(srv, "_REVIEW_UNWATCHED_TTL", None)
+            got12 = {}
+            if ttl12:
+                with srv._reviews_lock:
+                    saved12 = dict(srv._reviews)
+                    srv._reviews.clear()
+                    srv._reviews.update({
+                        "old": _rev12(ttl12 + 5),
+                        "young": _rev12(ttl12 - 60),
+                        "waited": _rev12(ttl12 + 5, wait_mode=True),
+                        "watched": _rev12(ttl12 + 5, heartbeat=now12),
+                    })
+                    srv.PreviewHandler._expire_and_prune_reviews_locked()
+                    got12 = {k: (r["status"], r["activate_pending"])
+                             for k, r in srv._reviews.items()}
+                    srv._reviews.clear()
+                    srv._reviews.update(saved12)
+            report(got12 == {"old": ("detached", False), "young": ("pending", True),
+                             "waited": ("pending", True), "watched": ("pending", True)},
+                   "V12 unwatched review detaches after its TTL; waited, watched and young ones stay",
+                   f"ttl={ttl12} got={got12}")
+
+            # ── V16: a restarted server hands out activation numbers above the old ones ──
+            # A window that survives the restart compares against its old mark.
+            _, act_a = http_json(base + "/api/add", {"filepath": str(doc), "activate": True})
+            seq_live = act_a.get("activateSeq", 0)
+            r16 = subprocess.run(
+                [sys.executable, "-c",
+                 "from dabarat import server as s; print(s.PreviewHandler._activate_seq)"],
+                cwd=ROOT, env=env, capture_output=True, text=True, timeout=20)
+            seq_fresh = int(r16.stdout.strip() or 0)
+            report(seq_live > 0 and seq_fresh >= seq_live,
+                   "V16 a fresh server process starts its activation counter above a live one's",
+                   f"live={seq_live} fresh={seq_fresh}")
+
+            # ── V13: a verdict that waits on the sidecar lock still reaches the waiter ──
+            from dabarat import annotations as ann_mod
+            slow_doc = work / "slow-lock.md"
+            slow_doc.write_text("# Slow lock\n\nBody text.\n", encoding="utf-8")
+            p13 = subprocess.Popen(
+                [sys.executable, "-m", "dabarat", "--review", str(slow_doc), "--wait"],
+                cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            ti13 = wait_pending_token(base, slow_doc)
+            res13 = {}
+
+            def _post13():
+                res13["st"] = http_json(base + "/api/review/verdict", {
+                    "token": ti13["reviewToken"], "verdict": "approved",
+                }, timeout=10)[0]
+
+            if ti13:
+                time.sleep(0.3)   # let the CLI enter /api/review/wait
+                with ann_mod.locked(str(slow_doc)):
+                    th13 = threading.Thread(target=_post13)
+                    th13.start()
+                    time.sleep(1.2)
+                th13.join(timeout=10)
+            out13, _ = p13.communicate(timeout=10)
+            report(res13.get("st") == 200 and p13.returncode == 0
+                   and out13.startswith("verdict: approved\n"),
+                   "V13 verdict held behind the sidecar lock still exits 0 with feedback",
+                   f"verdict_st={res13.get('st')} rc={p13.returncode} out={out13[:30]!r}")
+
+            # ── V14: a rejected verdict held behind the lock leaves the waiter waiting ──
+            p14 = subprocess.Popen(
+                [sys.executable, "-m", "dabarat", "--review", str(slow_doc), "--wait"],
+                cwd=ROOT, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+            ti14 = wait_pending_token(base, slow_doc,
+                                      exclude={ti13["reviewToken"]} if ti13 else set())
+            res14 = {}
+
+            def _post14():
+                res14["st"] = http_json(base + "/api/review/verdict", {
+                    "token": ti14["reviewToken"], "verdict": "changes-requested",
+                }, timeout=10)[0]
+
+            still_waiting = still_pending = False
+            if ti14:
+                time.sleep(0.3)
+                with ann_mod.locked(str(slow_doc)):
+                    th14 = threading.Thread(target=_post14)
+                    th14.start()
+                    time.sleep(1.2)
+                th14.join(timeout=10)
+                time.sleep(0.5)
+                still_waiting = p14.poll() is None
+                still_pending = wait_pending_token(base, slow_doc, timeout=2.0) is not None
+                http_json(base + "/api/review/verdict", {
+                    "token": ti14["reviewToken"], "verdict": "approved",
+                })
+            try:
+                out14, _ = p14.communicate(timeout=10)
+            except subprocess.TimeoutExpired:
+                p14.kill()
+                out14, _ = p14.communicate()
+            report(res14.get("st") == 400 and still_waiting and still_pending
+                   and p14.returncode == 0 and out14.startswith("verdict: approved\n"),
+                   "V14 rejected verdict behind the lock keeps the review pending and the waiter alive",
+                   f"bad={res14.get('st')} waiting={still_waiting} pending={still_pending} rc={p14.returncode}")
+
+            # ── V15: tab-only verdicts racing auto adds never freeze the server ──
+            # (last: a deadlocked server answers nothing after this)
+            stress_doc = work / "stress.md"
+            stress_doc.write_text("# Stress\n", encoding="utf-8")
+            _, s_add = http_json(base + "/api/add", {"filepath": str(stress_doc)})
+            stop15 = time.monotonic() + 3.0
+
+            def _adder(n):
+                i = 0
+                while time.monotonic() < stop15:
+                    f = work / f"stress-{n}-{i}.md"
+                    f.write_text("# s\n", encoding="utf-8")
+                    i += 1
+                    try:
+                        http_json(base + "/api/add", {"filepath": str(f), "auto": True}, timeout=3)
+                    except Exception:
+                        pass
+
+            def _voter():
+                # No notes and no summary: answers 400 after the tab lookup, writes nothing
+                while time.monotonic() < stop15:
+                    try:
+                        http_json(base + "/api/review/verdict", {
+                            "tab": s_add.get("id"), "verdict": "changes-requested",
+                        }, timeout=3)
+                    except Exception:
+                        pass
+
+            threads15 = ([threading.Thread(target=_adder, args=(n,)) for n in range(6)]
+                         + [threading.Thread(target=_voter) for _ in range(6)])
+            for th in threads15:
+                th.start()
+            for th in threads15:
+                th.join(timeout=15)
+            try:
+                st15, _ = http_json(base + "/api/tabs", timeout=3)
+            except Exception as exc15:
+                st15 = repr(exc15)
+            report(st15 == 200,
+                   "V15 server still answers after concurrent auto adds and tab-only verdicts",
+                   f"tabs={st15}")
 
     except Exception as exc:
         report(False, "Harness setup/runtime", repr(exc))

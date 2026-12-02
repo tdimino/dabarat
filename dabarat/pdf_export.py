@@ -22,6 +22,9 @@ _LIGHT_THEMES = frozenset(("latte", "vellum", "rose-pine-dawn", "tokyo-light"))
 
 def _build_footer_template(footer_title="", page_numbers=False, theme="mocha"):
     """Build a CDP printToPDF footerTemplate with optional title and page numbers."""
+    # Exception to the no-raw-colour rule: Chrome renders footer templates in
+    # a separate document that cannot read the page's CSS variables, so the
+    # ink is literal here (Latte subtext0 on light themes, Mocha overlay2 on dark).
     ink = "#5c5f74" if theme in _LIGHT_THEMES else "#9399b2"
     title_html = _html.escape(footer_title or "")
     pages_html = (

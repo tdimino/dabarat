@@ -38,7 +38,8 @@ Zero-dependency Python markdown previewer with annotations, bookmarks, and live 
 - Never inline `onclick` in dynamically-built HTML — `data-*` attributes + delegated listeners (XSS via entity-decoded paths). Every `marked.parse` result goes through `sanitizeHtml()` before `innerHTML` (phase15 V12 greps for it). Dropdowns reuse `_menuKeyNav`; anything hover-revealed also reveals on `:focus-within`/`:focus-visible`.
 - Motion One call sites guard with `if (window.Motion && !_prefersReducedMotion)` and fall back to CSS keyframes.
 - Render `tabBody(tab)`, never raw `content` (frontmatter would leak); save `content`, never `body` (frontmatter would be lost). `_tabLoaded(t)` is the only "do we have the document" test.
-- Server handlers never index `self._tabs` directly — use the locked helpers (`_tab_filepath`, `_tab_dirs`, `_refresh_tab`, `_update_tab_content`); every shared module-level dict sits under a lock.
+- Server handlers never index `self._tabs` directly — use the locked helpers (`_tab_filepath`, `_tab_dirs`, `_refresh_tab`, `_update_tab_content`, `_activate_tab`, `_remove_tabs`); every shared module-level dict sits under a lock. `_tabs_lock` and `_reviews_lock` are never held together.
+- Checks that start Chrome leave `HOME` alone (a blank `HOME` makes Chrome ask for the login keychain); isolate stores by patching module paths, as `launch_code` does.
 - Ship visual changes one at a time with a screenshot; never strip a signature chrome effect (glows, rails, halo hovers) to "quiet" a surface.
 
 ## Regression nets

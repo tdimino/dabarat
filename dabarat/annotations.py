@@ -299,6 +299,11 @@ def _read_json(path, default, *, notice_key=None, quarantine=True, lock_filepath
                         with _corrupt_lock:
                             _corrupt_notices[notice_key or path] = backup or UNQUARANTINED
                         return dict(default), 0, _stat_key(path)
+            except LockTimeoutError:
+                # Someone else holds the lock and may be mid-write: never
+                # move the file from under them. (LockTimeoutError is an
+                # OSError, so it must be caught before the branch below.)
+                raise
             except OSError:
                 # Read-only directory: cannot create lock or quarantine
                 backup = _quarantine(path)

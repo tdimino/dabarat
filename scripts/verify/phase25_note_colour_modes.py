@@ -7,8 +7,8 @@ V1 in all 8 themes the five note types render five distinct underline
    styles and five distinct underline colours, each with a non-transparent wash
 V2 prefers-contrast: more → body ink becomes the theme's --text-strong and
    whisper text (--ctp-overlay1) becomes --ctp-subtext0, in all 8 themes
-V3 forced-colors: active → a note highlight keeps a background (system Mark)
-   and its underline
+V3 forced-colors: active → every note highlight takes the same system
+   background (Mark) and the five types keep five distinct underline styles
 """
 from __future__ import annotations
 
@@ -202,8 +202,9 @@ def main() -> int:
             marks = b.evaluate(READ_MARKS)
             ok = r["forced"] and all(
                 m["wash"] not in ("rgba(0, 0, 0, 0)", "transparent") and "underline" in m["line"]
-                for m in marks.values()) and len({m["wash"] for m in marks.values()}) == 1
-            report(ok, "V3 forced colors keeps a system-color highlight and the underline",
+                for m in marks.values()) and len({m["wash"] for m in marks.values()}) == 1 \
+                and len(marks) == 5 and len({m["style"] for m in marks.values()}) == 5
+            report(ok, "V3 forced colors keeps one system-color highlight and five underline styles",
                    f"forced={r['forced']} washes={sorted({m['wash'] for m in marks.values()})} "
                    f"styles={sorted(m['style'] for m in marks.values())}")
             emulate([])

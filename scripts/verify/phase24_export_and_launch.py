@@ -4,15 +4,19 @@
 Guards:
 - V1 (4f): --paper letter produces ~612x792 pt MediaBox; --paper a4 produces ~595x842 pt.
 - V2 (4f): --break-before h2 splits sections across pages; --page-numbers / --footer
-  and --justify work cleanly.
+  add drawn text on every page (text-run count against the same export without them);
+  --justify exports cleanly.
 - V3 (4f): Export DOM renders numbered inline marker for placed note, endnotes "Notes"
   section with unplaced note last and resolved notes excluded; all 8 themes export
-  valid PDFs.
+  valid PDFs, each with its own set of fill colours.
 - V4 (2h): /api/add {activate: true} flags tab activation on /api/tabs; Finder
   open-helper discovers a non-3031 server from the instance registry and adds a tab
-  instead of hardcoding 3031; macos/Info.plist + build.sh wire Dabarat.icns from tanit.svg.
+  instead of hardcoding 3031; macos/Info.plist + build.sh name the Tanit icon
+  (text check only: build.sh is not run, no .icns is built here).
 
-Private stores only; ~/.dabarat is never touched.
+Private stores only: the export CLI runs through a bootstrap that points the
+version store and recent list at the temp dir. HOME is left alone, because
+Chrome under a blank HOME asks for the login keychain.
 """
 
 from __future__ import annotations
@@ -80,6 +84,28 @@ def count_pdf_pages(pdf_path: Path) -> int:
     return max(counts) if counts else 0
 
 
+def pdf_content(pdf_path: Path) -> bytes:
+    """Every content stream of a PDF, inflated and joined."""
+    import zlib
+    out = []
+    for m in re.finditer(rb"stream\r?\n(.*?)\r?\nendstream", pdf_path.read_bytes(), re.DOTALL):
+        try:
+            out.append(zlib.decompress(m.group(1)))
+        except zlib.error:
+            pass
+    return b"\n".join(out)
+
+
+def pdf_text_runs(pdf_path: Path) -> int:
+    """How many text-showing operators (Tj / TJ) the pages draw."""
+    return len(re.findall(rb"\bT[jJ]\b", pdf_content(pdf_path)))
+
+
+def pdf_fill_colours(pdf_path: Path) -> frozenset:
+    """The set of RGB fill colours (`r g b rg`) the pages use."""
+    return frozenset(re.findall(rb"([0-9.]+ [0-9.]+ [0-9.]+) rg\b", pdf_content(pdf_path)))
+
+
 def main() -> int:
     server = None
     chrome_proc = None
@@ -97,6 +123,20 @@ def main() -> int:
         with tempfile.TemporaryDirectory(
                 prefix="dabarat-p24-", ignore_cleanup_errors=True) as work_name:
             work = Path(work_name)
+            # `--export-pdf` runs its server in-process, so the CLI is started
+            # through a bootstrap that points the version store and recent
+            # list at the temp dir. HOME stays real: Chrome launched under a
+            # blank HOME builds a new profile and asks for the login keychain.
+            cli = [sys.executable, "-c", (
+                "import sys\n"
+                "import dabarat.history as h\n"
+                f"h.HISTORY_DIR = {str(work / 'history')!r}\n"
+                f"h.DB_PATH = {str(work / 'versions.db')!r}\n"
+                "import dabarat.recent as r\n"
+                f"r.RECENT_FILE = {str(work / 'recent.json')!r}\n"
+                "import dabarat.__main__ as m\n"
+                "sys.argv = ['dabarat'] + sys.argv[1:]\n"
+                "m.main()\n")]
             doc = work / "scholar.md"
             doc.write_text(
                 "# Scholarly Essay\n\n"
@@ -164,11 +204,11 @@ def main() -> int:
             letter_pdf = work / "out-letter.pdf"
             a4_pdf = work / "out-a4.pdf"
             r_let = subprocess.run(
-                [sys.executable, "-m", "dabarat", "--export-pdf", str(doc),
+                cli + ["--export-pdf", str(doc),
                  "-o", str(letter_pdf), "--theme", "ink", "--paper", "letter"],
                 cwd=ROOT, capture_output=True, text=True, timeout=60)
             r_a4 = subprocess.run(
-                [sys.executable, "-m", "dabarat", "--export-pdf", str(doc),
+                cli + ["--export-pdf", str(doc),
                  "-o", str(a4_pdf), "--theme", "vellum", "--paper", "a4"],
                 cwd=ROOT, capture_output=True, text=True, timeout=60)
             mb_let = parse_pdf_mediabox(letter_pdf) if letter_pdf.is_file() else None
@@ -182,28 +222,43 @@ def main() -> int:
             # ── V2 (4f): break-before h2 + page numbers + footer + justify + leading-H2 no blank page 1 ──
             opts_pdf = work / "out-opts.pdf"
             r_opts = subprocess.run(
-                [sys.executable, "-m", "dabarat", "--export-pdf", str(doc),
+                cli + ["--export-pdf", str(doc),
                  "-o", str(opts_pdf), "--theme", "mocha", "--paper", "a4",
                  "--page-numbers", "--footer", "--break-before", "h2", "--justify", "--endnotes"],
                 cwd=ROOT, capture_output=True, text=True, timeout=60)
             pages = count_pdf_pages(opts_pdf) if opts_pdf.is_file() else 0
             lead_h2_pdf = work / "out-lead-h2.pdf"
             r_lead = subprocess.run(
-                [sys.executable, "-m", "dabarat", "--export-pdf", str(doc_lead_h2),
+                cli + ["--export-pdf", str(doc_lead_h2),
                  "-o", str(lead_h2_pdf), "--theme", "vellum", "--break-before", "h2"],
                 cwd=ROOT, capture_output=True, text=True, timeout=60)
             lead_pages = count_pdf_pages(lead_h2_pdf) if lead_h2_pdf.is_file() else 0
             # --no-endnotes succeeds cleanly
             no_end_pdf = work / "out-no-endnotes.pdf"
             r_no_end = subprocess.run(
-                [sys.executable, "-m", "dabarat", "--export-pdf", str(doc),
+                cli + ["--export-pdf", str(doc),
                  "-o", str(no_end_pdf), "--theme", "ink", "--no-endnotes"],
                 cwd=ROOT, capture_output=True, text=True, timeout=60)
+            # The footer is drawn text: the same export without --page-numbers
+            # and --footer must show fewer text runs, by at least one per page
+            plain_pdf = work / "out-opts-plain.pdf"
+            r_plain = subprocess.run(
+                cli + ["--export-pdf", str(doc),
+                 "-o", str(plain_pdf), "--theme", "mocha", "--paper", "a4",
+                 "--break-before", "h2", "--justify", "--endnotes"],
+                cwd=ROOT, capture_output=True, text=True, timeout=60)
+            runs_footer = pdf_text_runs(opts_pdf) if opts_pdf.is_file() else 0
+            runs_plain = pdf_text_runs(plain_pdf) if plain_pdf.is_file() else 0
+            footer_drawn = (r_plain.returncode == 0 and runs_plain > 0
+                            and runs_footer - runs_plain >= pages)
             report(r_opts.returncode == 0 and opts_pdf.is_file() and pages >= 2
                    and r_lead.returncode == 0 and lead_pages == 1
-                   and r_no_end.returncode == 0 and no_end_pdf.is_file(),
-                   "V2 (4f) --break-before h2 splits sections without blank Page 1 on leading H2; --no-endnotes works",
-                   f"rc={r_opts.returncode} pages={pages} lead_h2_pages={lead_pages} no_end_rc={r_no_end.returncode}")
+                   and r_no_end.returncode == 0 and no_end_pdf.is_file()
+                   and footer_drawn,
+                   "V2 (4f) --break-before h2 splits sections without blank Page 1 on leading H2; "
+                   "--page-numbers/--footer draw a footer on every page; --no-endnotes works",
+                   f"rc={r_opts.returncode} pages={pages} lead_h2_pages={lead_pages} "
+                   f"no_end_rc={r_no_end.returncode} text_runs={runs_plain}->{runs_footer}")
 
             # ── V3 (4f): Endnotes DOM (placed + date-quote not in .pdf-date + unplaced last) + all 8 themes ──
             inst_dir = work / "instances"
@@ -321,9 +376,15 @@ def main() -> int:
             except Exception as exc:
                 dom_detail += f" api_pdf_err={exc}"
 
-            report(dom_ok and len(theme_ok) == 8 and api_pdf_ok,
-                   "V3 (4f) endnotes (date-safe, unplaced last, resolved excluded), 8 themes, and footerTitle-only API pass",
-                   f"dom_ok={dom_ok} themes={len(theme_ok)}/8 api_pdf={api_pdf_ok} ({dom_detail})")
+            # A theme that was ignored would print like another one: each of
+            # the 8 exports must use its own set of fill colours
+            palettes = {th: pdf_fill_colours(work / f"theme-{th}.pdf") for th in theme_ok}
+            distinct_palettes = len({p for p in palettes.values() if p})
+            report(dom_ok and len(theme_ok) == 8 and api_pdf_ok and distinct_palettes == 8,
+                   "V3 (4f) endnotes (date-safe, unplaced last, resolved excluded), 8 themes each "
+                   "printing its own colours, and footerTitle-only API pass",
+                   f"dom_ok={dom_ok} themes={len(theme_ok)}/8 distinct_palettes={distinct_palettes}/8 "
+                   f"api_pdf={api_pdf_ok} ({dom_detail})")
 
             # ── V4 (2h): Non-destructive activateSeq + live execution of extracted open-helper.py + Tanit .icns ──
             plist_txt = (ROOT / "macos" / "Info.plist").read_text(encoding="utf-8")
@@ -361,7 +422,8 @@ def main() -> int:
 
             report(has_icon_plist and has_icon_build and has_registry_helper
                    and no_hardcoded_port_3031 and helper_ran_ok,
-                   "V4 (2h) Finder open-helper executes against non-3031 server, sets non-destructive activateSeq, builds squircle Tanit .icns",
+                   "V4 (2h) Finder open-helper executes against non-3031 server, sets non-destructive activateSeq; "
+                   "build.sh and Info.plist name the Tanit icon (the app build itself is not run)",
                    f"plist={has_icon_plist} icon_build={has_icon_build} helper_ok={helper_ran_ok} seq={seq1}->{seq2}")
 
     except Exception as exc:

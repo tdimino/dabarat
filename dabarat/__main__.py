@@ -418,6 +418,12 @@ def _ensure_review_server(filepath, explicit_port=None):
     if explicit_port is not None:
         if _server_running(explicit_port):
             return explicit_port
+        if _port_listeners(explicit_port):
+            # The child would fall back to a free port the caller never
+            # learns of, and stay up there after this command gives up
+            raise RuntimeError(
+                f"port {explicit_port} is in use by another process; "
+                "pick a free port or omit --port")
         port = explicit_port
     else:
         live = _live_instances()
@@ -432,30 +438,41 @@ def _ensure_review_server(filepath, explicit_port=None):
             port = _find_free_port()
 
     env = os.environ.copy()
-    proc = subprocess.Popen(
-        [sys.executable, "-m", "dabarat", filepath, "--port", str(port), "--no-reuse-dialog"],
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.PIPE,
-        start_new_session=True,
-    )
+    # The server outlives this command, so its stderr must be a file it can
+    # keep writing to. A pipe would close when we exit, and every later
+    # warning print in the server would raise BrokenPipeError mid-request.
+    log_path = os.path.join(os.path.expanduser("~/.dabarat"), "review-server.log")
+    try:
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
+        log = open(log_path, "ab")
+        log_start = log.tell()
+    except OSError:
+        log, log_path, log_start = None, None, 0
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "dabarat", filepath, "--port", str(port), "--no-reuse-dialog"],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=log if log is not None else subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    finally:
+        if log is not None:
+            log.close()   # the child holds its own copy of the descriptor
     deadline = time.monotonic() + 15.0
     while time.monotonic() < deadline:
         if _server_running(port, timeout=1):
-            if proc.stderr:
-                try:
-                    proc.stderr.close()
-                except OSError:
-                    pass
             return port
         rc = proc.poll()
         if rc is not None:
             err_text = ""
-            if proc.stderr:
+            if log_path:
                 try:
-                    err_text = proc.stderr.read().decode("utf-8", errors="replace").strip()
-                except Exception:
+                    with open(log_path, "rb") as lf:
+                        lf.seek(log_start)
+                        err_text = lf.read().decode("utf-8", errors="replace").strip()
+                except OSError:
                     pass
             raise RuntimeError(
                 f"Detached dabarat server exited early (rc={rc}) on port {port}"
@@ -590,7 +607,8 @@ def cmd_review(argv):
             sys.exit(1)
 
         status = w.get("status")
-        if status == "pending":
+        if status in ("pending", "deciding"):
+            # "deciding" is a verdict mid-write, not an outcome: poll again
             continue
         if status == "dismissed":
             sys.exit(4)

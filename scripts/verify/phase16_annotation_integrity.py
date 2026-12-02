@@ -134,6 +134,38 @@ def main() -> int:
                    and backups[0].read_text(encoding="utf-8").startswith("{ this"),
                    "V5 next write creates a valid sidecar; the quarantined file is untouched",
                    f"annotations={len(fresh.get('annotations', []))}")
+
+            # V6: an unparseable sidecar whose lock is held elsewhere is left
+            # alone — the read raises LockTimeoutError, never quarantines unlocked
+            from dabarat import annotations as ann
+            held_doc = work / "held.md"
+            held_doc.write_text("# Held\n", encoding="utf-8")
+            held_sc = Path(str(held_doc) + ".annotations.json")
+            held_sc.write_text('{ "annotations": [ half-written', encoding="utf-8")
+            holder = subprocess.Popen(
+                [sys.executable, "-c",
+                 "import sys, time\nfrom dabarat import annotations as a\n"
+                 "with a.locked(sys.argv[1]):\n    print('held', flush=True)\n    time.sleep(6)\n",
+                 str(held_doc)],
+                cwd=ROOT, stdout=subprocess.PIPE, text=True)
+            holder.stdout.readline()
+            old_timeout, ann.LOCK_TIMEOUT = ann.LOCK_TIMEOUT, 0.3
+            try:
+                try:
+                    ann.read(str(held_doc))
+                    outcome = "returned"
+                except ann.LockTimeoutError:
+                    outcome = "LockTimeoutError"
+                except Exception as exc6:
+                    outcome = repr(exc6)
+            finally:
+                ann.LOCK_TIMEOUT = old_timeout
+                holder.kill()
+                holder.wait(timeout=5)
+            moved = [b.name for b in work.glob("held.md.annotations.json.corrupt-*")]
+            report(outcome == "LockTimeoutError" and held_sc.exists() and not moved,
+                   "V6 corrupt read behind a held lock raises and moves nothing",
+                   f"outcome={outcome} still_there={held_sc.exists()} moved={moved}")
     except Exception as exc:
         report(False, "Harness setup/runtime", repr(exc))
     finally:

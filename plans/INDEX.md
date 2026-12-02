@@ -17,7 +17,7 @@ Design documents and implementation plans that shaped Markdown Dabarat, in chron
 | 9 | 2026-02-18 | [Edit Mode, Home Screen, Settings, Version History](009-edit-home-settings-history.md) | Complete | `da318ed` |
 | 10 | 2026-02-19 | [Responsive Layout Fix](010-responsive-layout.md) | Complete | `da318ed` |
 | 11 | 2026-02-19 | [Home Page + Mermaid + Rename Activation](011-home-mermaid-rename.md) | Complete | `ba93dc9` |
-| 12 | 2026-02-19 | [Home Page Redesign](012-home-page-redesign.md) | In Progress | — |
+| 12 | 2026-02-19 | [Home Page Redesign](012-home-page-redesign.md) | Complete | `6d72329`, `483e605` |
 
 ## Reading Order
 

@@ -75,6 +75,13 @@ CREATE INDEX IF NOT EXISTS idx_versions_file_time
 CREATE INDEX IF NOT EXISTS idx_versions_time
     ON versions(created_at_us DESC, id DESC);
 CREATE INDEX IF NOT EXISTS idx_versions_hash ON versions(blob_hash);
+CREATE TABLE IF NOT EXISTS baselines (
+    window_key TEXT NOT NULL,
+    file_id INTEGER NOT NULL REFERENCES files(id),
+    version_id INTEGER NOT NULL REFERENCES versions(id),
+    updated_at_us INTEGER NOT NULL,
+    PRIMARY KEY (window_key, file_id)
+);
 """
 
 
@@ -84,11 +91,12 @@ _init_lock = threading.Lock()
 
 def _schema_present(conn):
     """One sqlite_master probe per connection (~µs) so a versions.db that
-    is deleted or replaced under a running server gets its schema back
-    instead of raising "no such table" until restart."""
-    return conn.execute(
-        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='versions'"
-    ).fetchone() is not None
+    is deleted, replaced, or pre-4b gets its full schema automatically."""
+    row = conn.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table'"
+        " AND name IN ('versions', 'baselines')"
+    ).fetchone()
+    return row is not None and row[0] == 2
 
 
 @contextmanager
@@ -260,6 +268,98 @@ def snapshot_external(filepath, content):
         print(f"Warning: external change to {os.path.basename(filepath)} "
               f"not snapshotted ({exc.__class__.__name__}: {exc})", file=sys.stderr)
         return False
+
+
+def set_baseline(filepath, window_key, version_ref=None, content=None):
+    """Record the last version a window showed for `filepath` (4b).
+
+    If `version_ref` is omitted/empty, uses the file's latest recorded version
+    (creating an initial external snapshot from `content` or disk if none
+    exists yet). Never commits orphan `files` rows on failure.
+    Returns the recorded version ref as a string, or None.
+    """
+    window_key = str(window_key or "default")[:128]
+    if version_ref == "":
+        version_ref = None
+    if version_ref is not None:
+        try:
+            vid_req = int(str(version_ref))
+        except (ValueError, TypeError):
+            raise ValueError("invalid version ref")
+    else:
+        vid_req = None
+
+    with _db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        file_id = _file_id(conn, filepath, create=False)
+        if vid_req is not None:
+            if file_id is None:
+                conn.rollback()
+                return None
+            row = conn.execute(
+                "SELECT id FROM versions WHERE id = ? AND file_id = ?",
+                (vid_req, file_id),
+            ).fetchone()
+            if row is None:
+                conn.rollback()
+                return None
+            vid = vid_req
+        else:
+            latest = _latest(conn, file_id) if file_id is not None else None
+            if latest:
+                vid = latest[0]
+            else:
+                if content is not None:
+                    raw = content.encode("utf-8")
+                elif os.path.isfile(filepath):
+                    with open(filepath, "rb") as f:
+                        raw = f.read()
+                else:
+                    conn.rollback()
+                    return None
+                if len(raw) > MAX_VERSION_BYTES:
+                    conn.rollback()
+                    return None
+                if file_id is None:
+                    file_id = _file_id(conn, filepath, create=True)
+                vid = _insert_version(conn, file_id, filepath, raw, "external")
+
+        now = _now_us()
+        conn.execute(
+            "INSERT INTO baselines(window_key, file_id, version_id, updated_at_us)"
+            " VALUES (?, ?, ?, ?)"
+            " ON CONFLICT(window_key, file_id) DO UPDATE SET"
+            " version_id = excluded.version_id, updated_at_us = excluded.updated_at_us",
+            (window_key, file_id, vid, now),
+        )
+        return str(vid)
+
+
+def get_baseline(filepath, window_key):
+    """Return the last version `window_key` showed for `filepath`, or None."""
+    window_key = str(window_key or "default")[:128]
+    with _db() as conn:
+        file_id = _file_id(conn, filepath)
+        if file_id is None:
+            return None
+        row = conn.execute(
+            "SELECT b.version_id, v.blob_hash, v.created_at_us, b.updated_at_us"
+            " FROM baselines b JOIN versions v ON v.id = b.version_id"
+            " WHERE b.window_key = ? AND b.file_id = ?",
+            (window_key, file_id),
+        ).fetchone()
+        if row is None:
+            return None
+        vid, blob_hash, ver_us, upd_us = row
+        text = _blob_text(conn, blob_hash)
+    stamp = datetime.datetime.fromtimestamp(ver_us / 1e6).astimezone()
+    shown = datetime.datetime.fromtimestamp(upd_us / 1e6).astimezone()
+    return {
+        "hash": str(vid),
+        "content": text,
+        "date": stamp.isoformat(),
+        "shownAt": shown.isoformat(),
+    }
 
 
 def list_versions(filepath, limit=50):

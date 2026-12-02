@@ -92,21 +92,25 @@ def main() -> int:
             report(not strays and sidecar.exists(),
                    "V2 atomic write leaves no temp files", f"strays={strays}")
 
-            # V3: orphan cleanup after an external rewrite (not on idle ticks)
+            # V3: polls never rewrite the sidecar, idle or after an external
+            # rewrite. Until 2026-12 the rewrite pruned the five notes whose
+            # passages were dropped; notes now outlive their passage (phase19)
             before_mtime = sidecar.stat().st_mtime_ns
             time.sleep(0.05)
             http_json(f"{base}/api/annotations?tab={tab_id}")
             http_json(f"{base}/api/annotations?tab={tab_id}")
             idle_mtime = sidecar.stat().st_mtime_ns
-            # drop passages 0-4 from the document → those five anchors are orphans
+            # drop passages 0-4 from the document → those five anchors no longer match
             doc.write_text("# Alpha\n\n" + "\n\n".join(
                 f"passage number {i} lives here" for i in range(5, 30)) + "\n", encoding="utf-8")
-            http_json(f"{base}/api/content?tab={tab_id}")   # poll refreshes + marks dirty
+            http_json(f"{base}/api/content?tab={tab_id}")   # poll refreshes the tab
             _, after = http_json(f"{base}/api/annotations?tab={tab_id}")
             n_after = len(after.get("annotations", []))
-            report(idle_mtime == before_mtime and n_after == 19,
-                   "V3 idle polls do not rewrite the sidecar; external edit prunes 5 orphans",
-                   f"idle rewrite={idle_mtime != before_mtime} remaining={n_after}")
+            edit_mtime = sidecar.stat().st_mtime_ns
+            report(idle_mtime == before_mtime and edit_mtime == before_mtime and n_after == 24,
+                   "V3 polls do not rewrite the sidecar; an external edit keeps all 24 notes",
+                   f"idle rewrite={idle_mtime != before_mtime} "
+                   f"edit rewrite={edit_mtime != before_mtime} remaining={n_after}")
 
             # V4: corrupt sidecar → quarantined, surfaced once, then fresh
             sidecar.write_text("{ this is not json", encoding="utf-8")
@@ -130,6 +134,38 @@ def main() -> int:
                    and backups[0].read_text(encoding="utf-8").startswith("{ this"),
                    "V5 next write creates a valid sidecar; the quarantined file is untouched",
                    f"annotations={len(fresh.get('annotations', []))}")
+
+            # V6: an unparseable sidecar whose lock is held elsewhere is left
+            # alone — the read raises LockTimeoutError, never quarantines unlocked
+            from dabarat import annotations as ann
+            held_doc = work / "held.md"
+            held_doc.write_text("# Held\n", encoding="utf-8")
+            held_sc = Path(str(held_doc) + ".annotations.json")
+            held_sc.write_text('{ "annotations": [ half-written', encoding="utf-8")
+            holder = subprocess.Popen(
+                [sys.executable, "-c",
+                 "import sys, time\nfrom dabarat import annotations as a\n"
+                 "with a.locked(sys.argv[1]):\n    print('held', flush=True)\n    time.sleep(6)\n",
+                 str(held_doc)],
+                cwd=ROOT, stdout=subprocess.PIPE, text=True)
+            holder.stdout.readline()
+            old_timeout, ann.LOCK_TIMEOUT = ann.LOCK_TIMEOUT, 0.3
+            try:
+                try:
+                    ann.read(str(held_doc))
+                    outcome = "returned"
+                except ann.LockTimeoutError:
+                    outcome = "LockTimeoutError"
+                except Exception as exc6:
+                    outcome = repr(exc6)
+            finally:
+                ann.LOCK_TIMEOUT = old_timeout
+                holder.kill()
+                holder.wait(timeout=5)
+            moved = [b.name for b in work.glob("held.md.annotations.json.corrupt-*")]
+            report(outcome == "LockTimeoutError" and held_sc.exists() and not moved,
+                   "V6 corrupt read behind a held lock raises and moves nothing",
+                   f"outcome={outcome} still_there={held_sc.exists()} moved={moved}")
     except Exception as exc:
         report(False, "Harness setup/runtime", repr(exc))
     finally:

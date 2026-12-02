@@ -18,13 +18,14 @@ AI-native markdown previewer with annotations, bookmarks, and live reload. Zero 
 - **Tab management at scale**—Close Others / Close All (confirmed), `Ctrl+Tab` cycling (`Cmd+Opt+←/→` fallback), middle-click close, and a searchable overflow menu with per-row close for 90-tab sessions. Tabs pushed by automation (`/api/add` with `auto: true`, as the Claude Code plan hook does) are capped at `DABARAT_MAX_AUTO_TABS` (30) so a long-lived window never silts up
 - **Tab reuse with window picker**—launching a new file while the server is running shows a dialog with currently open files; when multiple windows are running, pick which window to add to
 - **Instance monitoring**—status-bar port indicator with a sibling-count badge; its dropdown lists every running window's open files with Focus and Shut Down actions
-- **5 annotation types**—Comment, Question, Suggestion, Important, Bookmark
+- **5 annotation types**—Comment, Question, Suggestion, Important, Bookmark, each with its own highlight colour and underline style (solid, dotted, dashed, double, wavy), so types read apart without relying on colour
+- **OS contrast settings**—"Increase contrast" deepens body and secondary text in every theme; Windows forced colours keeps highlights and their underlines
 - **Selection-based carousel**—select any text, pick an annotation type from the floating UI
 - **Dismissible notes panel**—the × in the panel header hides it at any window width (remembered across reloads) and the floating Notes button brings it back; the Edit/History/Justify floats sit beside the panel, never on top of it
 - **Threaded replies**—reply to any annotation inline
 - **Resolve/archive workflow**—resolved annotations move to a separate archive file
 - **Global bookmark index**—bookmarks persist to `~/.claude/bookmarks/` with an `INDEX.md` and per-snippet files
-- **Auto-cleanup of orphaned annotations**—when anchor text is deleted, its annotations are removed on next load
+- **Notes outlive their passage**—when anchored text is rewritten or deleted, its annotations stay in the sidecar until you delete them
 - **Sidecar integrity**—annotation writes are locked and atomic (tempfile + rename); a sidecar that fails to parse is quarantined as `.corrupt-<ts>` and reported, never silently overwritten
 - **8 themes with cross-window persistence**—4 dark (Ink, Mocha, Rosé Pine, Tokyo Storm) + 4 light (Vellum, Latte, Rosé Pine Dawn, Tokyo Light), toggled in the status bar or settings panel. Theme choice persists to `~/.dabarat/config.json` so new windows on different ports inherit the same theme. Ink and Vellum are *The Scholar's Codex* pair: parchment-and-iron-gall register with tungsten gold and rubricated red-ochre signature accents. Every theme is contrast-audited (WCAG AA) by `scripts/color-audit/`—zero failures across all 8, enforced by a color-role token layer. Light themes carry accent washes instead of grey slabs: a blue-tinted home ground and tab bar, and a rose inline-code pill.
 - **Resizable TOC sidebar**—drag the right edge to adjust width (persisted across sessions)
@@ -44,10 +45,11 @@ AI-native markdown previewer with annotations, bookmarks, and live reload. Zero 
 - **Side-by-side diff**—compare any two markdown files with word-level granularity, synchronized scroll; leave with the header's **Exit compare** button or `Esc`
 - **Version history**—SQLite-backed timeline (`~/.dabarat/versions.db`) where every save and external edit is versioned automatically. Content-addressed zlib blobs with rename-surviving file identity. Pin, label, compare any version against current via `Cmd+Shift+H` or command palette, one-click restore. The panel names its file (or "Activity" for the all-files timeline), and each row expands to an excerpt of the first changed lines. Day separators, source badges, delegated event handling. Legacy git history imported once on first run
 - **Workspace system**—VS Code-style `.dabarat-workspace` files with multi-root folders and pinned files
-- **Image lightbox**—click any content image for overlay with blur backdrop, keyboard nav, zoom
+- **Image lightbox**—click any content image for overlay with blur backdrop and keyboard nav
 - **Motion One animations**—staggered card entrance, sidebar cascade, view transitions; progressive enhancement
-- **PDF export**—CLI or browser (`Cmd+K` → "Export PDF...") via headless Chrome CDP with theme preservation and embedded images
-- **Finder integration (macOS)**—`Dabarat.app` registers as default `.md` handler for double-click, drag-and-drop, and Open With
+- **Agent review loop**—export structured feedback with `dabarat --feedback file.md [--json]`, reply or resolve notes from the CLI (`--reply ID`, `--resolve ID`), or block on a reader verdict with `dabarat --review file.md --wait` (exit codes 0 Approve, 3 Approve with notes, 2 Changes requested with feedback on stdout and stderr, 4 Dismissed, 5 Timeout, 6 Superseded). The verdict buttons are not in the window yet: until they ship, a verdict is a `POST /api/review/verdict`, closing the tab in the app dismisses, and closing the browser window does not end the wait—pass `--timeout` when an agent blocks on it
+- **PDF export**—CLI or browser (`Cmd+K` → "Export PDF...") via headless Chrome CDP with theme preservation, Letter/A4 paper sizes, page numbers and title footer, `h1`/`h2` page breaks, justify support, and open annotations printed as numbered endnotes
+- **Finder integration (macOS)**—`Dabarat.app` registers as default `.md` handler with a Tanit icon, discovers running instances via the instance registry, adds tabs, and focuses the existing window
 
 ## Quick Start
 
@@ -110,7 +112,6 @@ python3 -m dabarat --annotate document.md \
 | Multi-root workspaces | Yes (.dabarat-workspace) | No | No | No |
 | WYSIWYG editing | Yes (Tiptap) | No | No | No |
 | Cross-file links | Yes | No | No | No |
-| Orphan auto-cleanup | Yes | No | No | No |
 | Last updated | 2026 | 2020 (abandoned) | 2026 | 2026 |
 
 ### Why this exists
@@ -118,7 +119,7 @@ python3 -m dabarat --annotate document.md \
 Most markdown annotation tools either require a heavy framework (Svelte, React, Electron) or operate only in the terminal. This tool is:
 
 - **Zero-dependency**—pure Python stdlib server. No npm, no pip install, no build step.
-- **Modular**—12 Python modules + 16 JS modules + 14 CSS modules, concatenated at serve time into a single HTML document. Radius, z-index, elevation, duration, easing, and font stacks are tokens in `theme-variables.css`; regression scripts in `scripts/verify/` guard navigation, transport, tokens, and sidecar integrity.
+- **Modular**—13 Python modules + 16 JS modules + 14 CSS modules, concatenated at serve time into a single HTML document. Radius, z-index, elevation, duration, easing, and font stacks are tokens in `theme-variables.css`; regression scripts in `scripts/verify/` guard navigation, transport, tokens, sidecar integrity, review protocol, and PDF export.
 - **AI-native**—built for Claude Code workflows. Annotate from CLI, bookmark to `~/.claude/`.
 - **Beautiful**—Catppuccin theming with Cormorant Garamond, DM Sans, and Victor Mono typography. Motion One animations for staggered card entrance, sidebar cascade, and view transitions.
 
@@ -137,11 +138,17 @@ Options:
   --max-instances N      Limit concurrent server instances (default: 5)
   --add FILE             Add a file to a running server instance
   --export-pdf FILE      Export to PDF via headless Chrome [-o out.pdf] [--theme mocha]
+                           [--paper letter|a4] [--page-numbers] [--footer] [--footer-title TEXT]
+                           [--break-before h1|h2|h1,h2] [--justify|--no-justify] [--endnotes|--no-endnotes]
   --annotate FILE        Write an annotation to sidecar JSON (no server)
     --text TEXT            Anchor text to annotate
-    --comment TEXT          Annotation body
+    --comment TEXT         Annotation body
     --type TYPE            comment | question | suggestion | important | bookmark
     --author NAME          Author name (default: "Claude")
+  --feedback FILE        Print open review notes in document order [--json] [--include-ai]
+  --reply ID FILE        Reply to an annotation (--comment TEXT [--author NAME])
+  --resolve ID FILE      Archive an active annotation by id
+  --review FILE          Open document for review [--wait] [--timeout SEC] [--json]
 ```
 
 ## Finder Integration (macOS)
@@ -170,15 +177,16 @@ See [docs/finder-integration.md](docs/finder-integration.md) for details.
 
 ```
 dabarat/
-├── __main__.py          # CLI entry point (serve, add, annotate, export-pdf, workspace)
-├── server.py            # HTTP server + 50 REST API endpoints
+├── __main__.py          # CLI entry point (serve, add, annotate, feedback, reply, resolve, review, export-pdf)
+├── server.py            # HTTP server + 61 REST API routes
 ├── template.py          # HTML shell assembly (inlines 16 JS + 14 CSS modules)
-├── pdf_export.py        # CDP-based PDF export (stdlib WebSocket, zero deps)
-├── annotations.py       # Sidecar JSON I/O + orphan cleanup + tag persistence
-├── bookmarks.py         # Global ~/.claude/bookmarks/ persistence
+├── pdf_export.py        # CDP-based PDF export (stdlib WebSocket, paper/footer/endnotes)
+├── annotations.py       # Cross-process locked sidecar JSON I/O + anchor patching + tags
+├── feedback.py          # Structured review feedback builder & Markdown formatter
+├── bookmarks.py         # Global ~/.claude/bookmarks/ persistence + delete cleanup
 ├── frontmatter.py       # YAML frontmatter parser (stdlib, pyyaml fallback)
 ├── diff.py              # Side-by-side markdown diff engine (SequenceMatcher)
-├── history.py           # SQLite-backed version history (~/.dabarat/versions.db)
+├── history.py           # SQLite-backed version history & per-window baselines (~/.dabarat/versions.db)
 ├── recent.py            # Recently opened files + metadata extraction
 ├── workspace.py         # .dabarat-workspace CRUD + recent workspaces
 ├── instances.py         # Multi-instance discovery (PID files + sibling probes)
@@ -188,8 +196,8 @@ dabarat/
     └── palette.js       # Command palette + tag mode (Cmd+K)
 
 macos/
-├── build.sh             # Builds Dabarat.app AppleScript droplet
-├── Info.plist           # UTI declarations, bundle metadata
+├── build.sh             # Builds Dabarat.app droplet + squircle Dabarat.icns from tanit.svg
+├── Info.plist           # UTI declarations, bundle metadata, NSAppleEventsUsageDescription
 └── INDEX.md
 ```
 

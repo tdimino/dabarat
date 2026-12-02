@@ -28,6 +28,19 @@ blockquote, code, pre, th, td, tr {
   transition: background-color var(--dur-slower) ease, color var(--dur-slower) ease, border-color var(--dur-slower) ease;
 }
 
+/* The OS "increase contrast" setting: body ink deepens to each theme's
+   --text-strong and the whisper tier (overlay1/overlay0 text, waived from
+   AA by default) rises to subtext0, which passes 4.5:1 on base, mantle and
+   card in every theme. Named themes only — a custom theme defines neither. */
+@media (prefers-contrast: more) {
+  [data-theme="ink"], [data-theme="mocha"], [data-theme="rose-pine"], [data-theme="tokyo-storm"],
+  [data-theme="latte"], [data-theme="vellum"], [data-theme="rose-pine-dawn"], [data-theme="tokyo-light"] {
+    --ctp-text: var(--text-strong);
+    --ctp-overlay1: var(--ctp-subtext0);
+    --ctp-overlay0: var(--ctp-subtext0);
+  }
+}
+
 /* Text selection — theme wash instead of the OS-default blue,
    mirroring the editor's ProseMirror selection alphas */
 ::selection {

@@ -1,0 +1,252 @@
+:root {
+  // Some variables here are camel-cased for ergonomic convenience when
+  // manipulating with JavaScript
+
+  // Default highlight styling configuration
+  --hypothesis-highlight-color: rgba(255, 255, 60, 0.4);
+  --hypothesis-highlight-secondColor: rgba(206, 206, 60, 0.4);
+  --hypothesis-highlight-thirdColor: transparent;
+
+  --hypothesis-highlight-focused-color: rgba(156, 230, 255, 0.5);
+
+  --hypothesis-color-cyan: #cffafe;
+
+  // Colors available for clustered highlights
+  // Base colors sourced from https://tailwindcss.com/docs/customizing-colors
+
+  // Stone 100, 200 and 300
+  --hypothesis-color-grey: #f5f5f4;
+  --hypothesis-color-grey-1: #e7e5e4;
+  --hypothesis-color-grey-2: #d6d3d1;
+
+  // Yellow 100
+  --hypothesis-color-yellow: rgb(254, 249, 195);
+  // Hand-adjusted
+  --hypothesis-color-yellow-1: rgb(253, 243, 149);
+  --hypothesis-color-yellow-2: rgb(252, 235, 111);
+
+  // The second and third colors for the following are computed by:
+  // - color-1: multiply base color @ 80% alpha on white
+  // - color-2: multiply color-1 @ 40% alpha on white
+
+  // Violet 100
+  --hypothesis-color-purple: rgb(234, 231, 254);
+  --hypothesis-color-purple-1: rgb(219, 213, 253);
+  --hypothesis-color-purple-2: rgb(206, 199, 252);
+
+  // Orange 100
+  --hypothesis-color-orange: rgb(255, 237, 214);
+  --hypothesis-color-orange-1: rgb(255, 223, 187);
+  --hypothesis-color-orange-2: rgb(255, 212, 167);
+
+  // Emerald 100
+  --hypothesis-color-green: rgb(209, 250, 229);
+  --hypothesis-color-green-1: rgb(179, 246, 211);
+  --hypothesis-color-green-2: rgb(144, 241, 188);
+
+  // Pink 100
+  --hypothesis-color-pink: rgb(255, 229, 231);
+  --hypothesis-color-pink-1: rgb(255, 211, 213);
+  --hypothesis-color-pink-2: rgb(254, 197, 199);
+
+  // Clustered highlight styling configuration
+  // These values are updated by the `highlight-clusters` module
+  --hypothesis-other-content-color: var(--hypothesis-color-yellow);
+  --hypothesis-other-content-secondColor: var(--hypothesis-color-yellow);
+  --hypothesis-other-content-thirdColor: var(--hypothesis-color-yellow);
+
+  --hypothesis-user-highlights-color: var(--hypothesis-color-yellow);
+  --hypothesis-user-highlights-secondColor: var(--hypothesis-color-yellow);
+  --hypothesis-user-highlights-thirdColor: var(--hypothesis-color-yellow);
+
+  --hypothesis-user-annotations-color: var(--hypothesis-color-yellow);
+  --hypothesis-user-annotations-secondColor: var(--hypothesis-color-yellow);
+  --hypothesis-user-annotations-thirdColor: var(--hypothesis-color-yellow);
+}
+
+// Configure highlight styling.
+// Map `--hypothesis-*` root values to local `--highlight-*` values
+.hypothesis-highlight,
+.hypothesis-svg-highlight {
+  --highlight-color: var(--hypothesis-highlight-color);
+  --highlight-color-focused: var(--hypothesis-highlight-focused-color);
+
+  & .hypothesis-highlight {
+    --highlight-color: var(--hypothesis-highlight-secondColor);
+
+    .hypothesis-highlight {
+      // Highlights more than two levels deep are transparent by default.
+      --highlight-color: var(--hypothesis-highlight-thirdColor);
+    }
+  }
+}
+
+.hypothesis-shape-highlight {
+  border: 3px solid transparent;
+  position: absolute;
+  z-index: 10;
+  visibility: hidden;
+
+  // Enable interaction with content inside the shape.
+  pointer-events: none;
+}
+
+@mixin clusterHighlightStyles($clusterKey) {
+  .hypothesis-highlight.#{$clusterKey},
+  .hypothesis-svg-highlight.#{$clusterKey} {
+    // Base color for this cluster
+    --highlight-color: var(--hypothesis-#{$clusterKey}-color);
+
+    // Style highlights based on DOM hierarchy of <hypothesis-highlight>
+    // elements. This is applicable to HTML documents.
+    & > .#{$clusterKey} {
+      --highlight-color: var(--hypothesis-#{$clusterKey}-secondColor);
+    }
+
+    & > .#{$clusterKey} > .#{$clusterKey} {
+      --highlight-color: var(--hypothesis-#{$clusterKey}-thirdColor);
+    }
+
+    // Style highlights based on data attributes set by `highlight-clusters`
+    // This is available on any document type/integration that supports cluster
+    // highlights.
+
+    // Styling for any cluster-level depth > 1
+    &[data-cluster-level] {
+      --highlight-color: var(--hypothesis-#{$clusterKey}-thirdColor);
+    }
+
+    &[data-cluster-level='1'] {
+      --highlight-color: var(--hypothesis-#{$clusterKey}-secondColor);
+    }
+
+    &[data-cluster-level='0'] {
+      --highlight-color: var(--hypothesis-#{$clusterKey}-color);
+    }
+  }
+}
+
+// Copied from Tailwind's `sr-only`.
+@mixin sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+// Configure clustered highlight styling. The `.hypothesis-highlights-clustered`
+// class is managed by `highlight-clusters`
+.hypothesis-highlights-clustered {
+  .hypothesis-highlight,
+  .hypothesis-svg-highlight {
+    // When clustered highlights are active, use an opaque color for focused
+    // annotations so we don't end up with a funny color mix
+    --highlight-color-focused: var(--hypothesis-color-cyan);
+  }
+
+  @include clusterHighlightStyles('user-highlights');
+  @include clusterHighlightStyles('user-annotations');
+  @include clusterHighlightStyles('other-content');
+}
+
+// Apply highlight styling.
+
+// Highlights are non-visible when .hypothesis-highlight-always-on class not present.
+.hypothesis-highlight {
+  background-color: transparent;
+  // For PDFs, we still create highlight elements to wrap the text but the
+  // highlight effect is created by another element.
+  &.is-transparent {
+    background-color: transparent !important;
+    color: inherit !important;
+  }
+}
+
+.hypothesis-svg-highlight {
+  fill: transparent;
+}
+
+// Apply styling using `--highlight-` values when highlights are visible
+// The `.hypothesis-highlights-always-on` class is managed by `highlighter`
+.hypothesis-highlights-always-on .hypothesis-svg-highlight {
+  fill: var(--highlight-color);
+
+  &.is-opaque {
+    fill: yellow;
+  }
+
+  &[data-is-focused] {
+    fill: var(--highlight-color-focused);
+  }
+}
+
+.hypothesis-highlights-always-on .hypothesis-highlight {
+  // Set the background for highlights. The highlight colors currently work
+  // well for pages with light backgrounds, but can impair readability if the
+  // page has dark background / light text. We could override the color as well,
+  // but this causes problems for web pages which rely on text colors to
+  // distinguish links or other semantically important elements.
+  background-color: var(--highlight-color);
+
+  cursor: pointer;
+
+  // Make highlights visible to screen readers.
+  // See also - https://developer.paciellogroup.com/blog/2017/12/short-note-on-making-your-mark-more-accessible/.
+  &::before {
+    @include sr-only;
+
+    // nb. The leading/trailing spaces are intended to ensure the text is treated
+    // as separate words by assistive technologies from the content before/after it.
+    content: ' annotation start ';
+  }
+  &::after {
+    @include sr-only;
+
+    content: ' annotation end ';
+  }
+}
+
+.hypothesis-highlights-always-on .hypothesis-shape-highlight {
+  // This color is similar to the default highlight fill, but darker so it has
+  // more contrast when used as a border.
+  --highlight-color: #edd72b;
+  border-color: var(--highlight-color);
+  background-color: color-mix(in srgb, var(--highlight-color) 30%, transparent);
+  cursor: pointer;
+  visibility: visible;
+
+  &.hypothesis-highlight-focused {
+    --highlight-color: var(--hypothesis-highlight-focused-color);
+    background: var(--hypothesis-highlight-focused-color);
+  }
+}
+
+// Apply focused-highlight styling
+
+.hypothesis-highlights-always-on
+  .hypothesis-highlight.hypothesis-highlight-focused {
+  // When an annotation card is hovered in the sidebar, the corresponding
+  // highlights are shown with a "focused" color.
+  &.hypothesis-highlight-focused {
+    mix-blend-mode: normal !important;
+    background-color: var(--highlight-color-focused) !important;
+
+    .hypothesis-highlight {
+      background-color: transparent !important;
+    }
+  }
+}
+
+// Placeholder element to which annotations for off-screen content in PDFs
+// is anchored.
+.annotator-placeholder {
+  opacity: 0;
+  position: absolute;
+  top: 50%;
+  z-index: -1;
+}

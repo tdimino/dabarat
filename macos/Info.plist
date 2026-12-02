@@ -14,6 +14,9 @@
     <key>CFBundleDisplayName</key>
     <string>Dabarat</string>
 
+    <key>CFBundleIconFile</key>
+    <string>Dabarat</string>
+
     <key>CFBundlePackageType</key>
     <string>APPL</string>
 
@@ -28,6 +31,9 @@
 
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
+
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Dabarat focuses its running browser window when opening Markdown files from Finder.</string>
 
     <key>CFBundleDocumentTypes</key>
     <array>

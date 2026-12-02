@@ -13,7 +13,10 @@ import os
 import time
 import urllib.request
 
-INSTANCE_DIR = os.path.join(os.path.expanduser("~"), ".dabarat", "instances")
+INSTANCE_DIR = (
+    os.environ.get("DABARAT_INSTANCE_DIR")
+    or os.path.join(os.path.expanduser("~"), ".dabarat", "instances")
+)
 
 
 def ensure_instance_dir():
@@ -123,6 +126,7 @@ def scan_live(assume_running=None):
                 os.remove(fpath)
             except OSError:
                 pass
+    live.sort(key=lambda item: item[0])
     return live
 
 

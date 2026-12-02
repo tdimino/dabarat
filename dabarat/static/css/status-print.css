@@ -127,10 +127,9 @@
    ══════════════════════════════════════════════════════════ */
 
 /* ── Page layout (top-level for reliable parsing) ──
-   Browser print keeps a 0.5in vertical page margin so page 2+ don't run
-   text to the sheet edge. The CDP export path (pdf_export.py) overrides
-   this with @page { margin: 0 } and spaces via #content padding — the two
-   contracts differ on purpose. */
+   Browser print and headless PDF export both honor @page (with init.js
+   injecting an override rule when paper=a4 or a running footer needs
+   0.8in bottom margin). Horizontal margins come from #content padding. */
 @page {
   size: letter;
   margin: 0.5in 0;
@@ -174,9 +173,62 @@
   /* ── Page breaks ── */
   h1, h2, h3, h4, h5 { break-after: avoid; }
   h1 + *, h2 + *, h3 + *, h4 + * { break-before: avoid; }
+  html[data-pdf-break-h1="1"] #content > h1:not(:first-of-type) { break-before: page; }
+  html[data-pdf-break-h2="1"] #content > :not(.pdf-date) ~ h2 { break-before: page; }
   pre, table, blockquote, figure, img { break-inside: avoid; }
   li { break-inside: avoid; }
   tr { break-inside: avoid; }
+
+  /* ── PDF endnotes (4f) ── */
+  .pdf-note-ref {
+    font-family: var(--font-mono);
+    font-size: 0.72em;
+    font-weight: 600;
+    color: var(--ctp-blue);
+    margin-left: 2px;
+    vertical-align: super;
+  }
+  .pdf-endnotes {
+    margin-top: 2em;
+    padding-top: 1em;
+    border-top: 1px solid var(--ctp-surface1);
+    break-before: auto;
+  }
+  .pdf-endnotes h2 {
+    font-size: 1.25em;
+    margin-bottom: 0.75em;
+  }
+  .pdf-endnotes ol {
+    padding-left: 1.4em;
+    margin: 0;
+  }
+  .pdf-endnotes li {
+    margin-bottom: 0.9em;
+    font-size: 0.9em;
+    text-align: left;
+    hyphens: none;
+  }
+  .pdf-endnote-meta {
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+    color: var(--ctp-subtext0);
+    margin-bottom: 0.25em;
+  }
+  .pdf-endnote-quote {
+    margin: 0.25em 0 0.35em 0;
+    padding-left: 0.75em;
+    border-left: 2px solid var(--ctp-surface1);
+    color: var(--ctp-subtext1);
+  }
+  .pdf-endnote-body {
+    margin: 0.2em 0;
+    color: var(--ctp-text);
+  }
+  .pdf-endnote-reply {
+    margin: 0.2em 0 0 1em;
+    font-size: 0.92em;
+    color: var(--ctp-subtext0);
+  }
   /* sticky would pin the header to the first page's top edge instead of
      letting table-header-group repeat it per page */
   thead { display: table-header-group; position: static; }

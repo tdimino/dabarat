@@ -380,8 +380,12 @@ function renderAnnotations() {
 
   const anns = annotationsCache[activeTabId] || [];
 
-  /* Build a cache key to avoid redundant re-renders */
-  const cacheKey = activeTabId + ':' + JSON.stringify(anns.map(a => a.id + a.resolved));
+  /* Build a cache key to avoid redundant re-renders (includes replies so
+     external/CLI --reply updates repaint immediately) */
+  const cacheKey = activeTabId + ':' + JSON.stringify(anns.map(a =>
+    a.id + ':' + (a.resolved ? 1 : 0) + ':' + (a.body || '').length + ':' +
+    (a.replies ? a.replies.map(r => (r.id || '') + ':' + (r.body || '').length).join(',') : '')
+  ));
   if (cacheKey === lastRenderedAnnotationsKey) return;
   lastRenderedAnnotationsKey = cacheKey;
 
@@ -570,6 +574,7 @@ async function _annotationPost(url, payload, what) {
 
 function _annotationsChanged() {
   lastAnnotationMtimes[activeTabId] = -1;
+  delete lastAnnotationChangeKeys[activeTabId];
   lastRenderedAnnotationsKey = '';
 }
 

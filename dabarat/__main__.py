@@ -6,13 +6,23 @@ Usage:
   python3 -m dabarat --workspace <path.dabarat-workspace>
   python3 -m dabarat --add <file.md> [--port PORT]
   python3 -m dabarat --annotate <file.md> --text "..." --comment "..." [--author NAME]
+  python3 -m dabarat --feedback <file.md> [--json] [--include-ai]
+  python3 -m dabarat --reply <ID> <file.md> --comment "..." [--author NAME]
+  python3 -m dabarat --resolve <ID> <file.md>
+  python3 -m dabarat --review <file.md> [--wait] [--timeout SEC] [--json]
+  python3 -m dabarat --export-pdf <file.md> [-o output.pdf] [--theme mocha]
+                     [--paper letter|a4] [--page-numbers] [--footer]
+                     [--footer-title TEXT] [--break-before h1|h2|h1,h2]
+                     [--justify|--no-justify] [--no-endnotes]
   --max-instances N   Limit concurrent server instances (default 5)
   --new-window        Always open a fresh instance on a free port (skips the reuse dialog)
+  --no-reuse-dialog   Skip the macOS reuse dialog and bind the requested port directly
 """
 
 import atexit
 import datetime
 import json
+import math
 import os
 import signal
 import sys
@@ -21,6 +31,7 @@ import uuid
 
 from . import annotations
 from . import bookmarks
+from . import feedback
 from . import workspace
 from .instances import (
     INSTANCE_DIR as _INSTANCE_DIR,
@@ -32,7 +43,7 @@ from .instances import (
 )
 from .server import PreviewHandler, start
 
-DEFAULT_PORT = 3031
+DEFAULT_PORT = int(os.environ.get("DABARAT_DEFAULT_PORT") or 3031)
 MAX_INSTANCES = 5
 
 
@@ -203,9 +214,12 @@ def cmd_annotate(argv):
     _migrate_config_dir()
     idx = argv.index("--annotate")
     if idx + 1 >= len(argv):
-        print("Error: --annotate requires a filepath")
+        print("Error: --annotate requires a filepath", file=sys.stderr)
         sys.exit(1)
     filepath = os.path.abspath(argv[idx + 1])
+    if not os.path.isfile(filepath):
+        print(f"Error: file not found: {filepath}", file=sys.stderr)
+        sys.exit(1)
 
     text = _flag_value(argv, "--text")
     comment = _flag_value(argv, "--comment")
@@ -225,21 +239,408 @@ def cmd_annotate(argv):
         "resolved": False,
         "replies": [],
     }
-    with annotations.locked(filepath):
-        data, _ = annotations.read(filepath)
-        data["annotations"].append(ann)
-        annotations.write(filepath, data)
+    snippet_created = None
+    try:
+        with annotations.locked(filepath):
+            if not os.path.isfile(filepath):
+                print(f"Error: file not found: {filepath}", file=sys.stderr)
+                sys.exit(1)
+            data, _ = annotations.read(filepath)
+            if ann_type == "bookmark":
+                snippet_path = bookmarks.save(
+                    anchor_text=text,
+                    body=comment,
+                    author=author_name,
+                    source_file=filepath,
+                    ann_id=ann["id"],
+                )
+                if snippet_path:
+                    snippet_created = os.path.basename(snippet_path)
+                    ann["bookmarkFile"] = snippet_created
+            data["annotations"].append(ann)
+            annotations.write(filepath, data)
+    except BaseException:
+        if snippet_created:
+            try:
+                bookmarks.delete(ann_id=ann["id"], snippet_filename=snippet_created)
+            except Exception:
+                pass
+        raise
 
-    if ann_type == "bookmark":
-        bookmarks.save(
-            anchor_text=text,
-            body=comment,
-            author=author_name,
-            source_file=filepath,
-            ann_id=ann["id"],
+    print(f"\033[38;2;166;227;161m\u2713\033[0m Annotation by {author_name} on \"{text}\"", file=sys.stderr)
+
+
+def _extract_positional_file(argv, skip_flags):
+    """Return explicit `--file` or the first positional argument outside flag value slots."""
+    explicit = ""
+    positional = ""
+    i = 1
+    while i < len(argv):
+        arg = argv[i]
+        if arg == "--file":
+            if i + 1 < len(argv):
+                explicit = os.path.abspath(argv[i + 1])
+                i += 2
+                continue
+        if arg in skip_flags:
+            i += 2
+            continue
+        if arg.startswith("--"):
+            i += 1
+            continue
+        if not positional:
+            positional = os.path.abspath(arg)
+        i += 1
+    return explicit or positional
+
+
+def _parse_port_arg(port_str):
+    try:
+        p = int(port_str)
+        if not (1 <= p <= 65535):
+            raise ValueError("out of range")
+        return p
+    except ValueError:
+        print(f"Error: invalid --port value: {port_str}", file=sys.stderr)
+        sys.exit(1)
+
+
+def cmd_feedback(argv):
+    """Print structured review feedback for a document (Markdown or --json)."""
+    _migrate_config_dir()
+    idx = argv.index("--feedback")
+    filepath = ""
+    if idx + 1 < len(argv) and not argv[idx + 1].startswith("--"):
+        filepath = os.path.abspath(argv[idx + 1])
+    else:
+        filepath = _extract_positional_file(argv, {"--file"})
+    if not filepath:
+        print("Error: --feedback requires a filepath", file=sys.stderr)
+        sys.exit(1)
+    if not os.path.isfile(filepath):
+        print(f"Error: file not found: {filepath}", file=sys.stderr)
+        sys.exit(1)
+
+    include_ai = "--include-ai" in argv
+    payload = feedback.build_feedback(filepath, include_ai=include_ai)
+    if "--json" in argv:
+        sys.stdout.write(json.dumps(payload, indent=2) + "\n")
+    else:
+        sys.stdout.write(feedback.format_markdown(payload))
+
+
+def cmd_reply(argv):
+    """Reply to an existing annotation by id under the cross-process lock."""
+    _migrate_config_dir()
+    ann_id = _flag_value(argv, "--reply")
+    if not ann_id or ann_id.startswith("--"):
+        print("Error: --reply requires an annotation ID", file=sys.stderr)
+        sys.exit(1)
+    filepath = _extract_positional_file(
+        argv, {"--reply", "--comment", "--author", "--file"}
+    )
+    if not filepath:
+        print("Error: --reply requires a filepath", file=sys.stderr)
+        sys.exit(1)
+    if not os.path.isfile(filepath):
+        print(f"Error: file not found: {filepath}", file=sys.stderr)
+        sys.exit(1)
+    comment = _flag_value(argv, "--comment")
+    if not comment:
+        print("Error: --reply requires --comment", file=sys.stderr)
+        sys.exit(1)
+    author_name = _flag_value(argv, "--author", "Claude")
+    author = {
+        "name": author_name,
+        "type": "ai" if author_name.lower() in ("claude", "ai", "assistant") else "human",
+    }
+    found, _ = annotations.reply_annotation(filepath, ann_id, author=author, body=comment)
+    if not found:
+        print(f"Error: annotation {ann_id} not found in {filepath}", file=sys.stderr)
+        sys.exit(1)
+    print(f"\033[38;2;166;227;161m\u2713\033[0m Replied to [{ann_id}] as {author_name}", file=sys.stderr)
+
+
+def cmd_resolve(argv):
+    """Resolve an active annotation by id under the cross-process lock."""
+    _migrate_config_dir()
+    ann_id = _flag_value(argv, "--resolve")
+    if not ann_id or ann_id.startswith("--"):
+        print("Error: --resolve requires an annotation ID", file=sys.stderr)
+        sys.exit(1)
+    filepath = _extract_positional_file(argv, {"--resolve", "--file"})
+    if not filepath:
+        print("Error: --resolve requires a filepath", file=sys.stderr)
+        sys.exit(1)
+    if not os.path.isfile(filepath):
+        print(f"Error: file not found: {filepath}", file=sys.stderr)
+        sys.exit(1)
+    found, _ = annotations.resolve_annotation(filepath, ann_id, force_resolve=True)
+    if not found:
+        print(f"Error: annotation {ann_id} not found in {filepath}", file=sys.stderr)
+        sys.exit(1)
+    print(f"\033[38;2;166;227;161m\u2713\033[0m Resolved [{ann_id}]", file=sys.stderr)
+
+
+def _review_http_json(url, payload=None, timeout=30.0):
+    import urllib.error
+    import urllib.request
+    data = None
+    headers = {}
+    if payload is not None:
+        data = json.dumps(payload).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+        headers["Origin"] = url.split("/api/")[0]
+    req = urllib.request.Request(url, data=data, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status, json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            return e.code, json.loads(raw)
+        except Exception:
+            return e.code, {"error": raw.decode("utf-8", errors="replace")}
+
+
+def _ensure_review_server(filepath, explicit_port=None):
+    """Find or launch a detached dabarat server for `--review`.
+
+    Always a client: respects `explicit_port` if supplied, otherwise prefers
+    an existing instance that already has `filepath` open, otherwise the
+    lowest-port live instance, otherwise spawns a detached background server
+    with `--no-reuse-dialog` so it can never block on macOS AppleScript.
+    """
+    import subprocess
+    import time
+
+    canon = os.path.realpath(filepath)
+    if explicit_port is not None:
+        if _server_running(explicit_port):
+            return explicit_port
+        if _port_listeners(explicit_port):
+            # The child would fall back to a free port the caller never
+            # learns of, and stay up there after this command gives up
+            raise RuntimeError(
+                f"port {explicit_port} is in use by another process; "
+                "pick a free port or omit --port")
+        port = explicit_port
+    else:
+        live = _live_instances()
+        if live:
+            for inst_port, _pid in live:
+                open_paths = _get_open_filepaths(inst_port, timeout=1.5)
+                if any(os.path.realpath(p) == canon for p in open_paths):
+                    return inst_port
+            return live[0][0]
+        port = int(os.environ.get("DABARAT_DEFAULT_PORT") or DEFAULT_PORT)
+        if _port_listeners(port):
+            port = _find_free_port()
+
+    env = os.environ.copy()
+    # The server outlives this command, so its stderr must be a file it can
+    # keep writing to. A pipe would close when we exit, and every later
+    # warning print in the server would raise BrokenPipeError mid-request.
+    log_path = os.path.join(os.path.expanduser("~/.dabarat"), "review-server.log")
+    try:
+        os.makedirs(os.path.dirname(log_path), exist_ok=True)
+        log = open(log_path, "ab")
+        log_start = log.tell()
+    except OSError:
+        log, log_path, log_start = None, None, 0
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, "-m", "dabarat", filepath, "--port", str(port), "--no-reuse-dialog"],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=log if log is not None else subprocess.DEVNULL,
+            start_new_session=True,
         )
+    finally:
+        if log is not None:
+            log.close()   # the child holds its own copy of the descriptor
+    deadline = time.monotonic() + 15.0
+    while time.monotonic() < deadline:
+        if _server_running(port, timeout=1):
+            return port
+        rc = proc.poll()
+        if rc is not None:
+            err_text = ""
+            if log_path:
+                try:
+                    with open(log_path, "rb") as lf:
+                        lf.seek(log_start)
+                        err_text = lf.read().decode("utf-8", errors="replace").strip()
+                except OSError:
+                    pass
+            raise RuntimeError(
+                f"Detached dabarat server exited early (rc={rc}) on port {port}"
+                + (f": {err_text}" if err_text else "")
+            )
+        time.sleep(0.15)
+    raise RuntimeError(f"Detached dabarat server failed to start on port {port}")
 
-    print(f"\033[38;2;166;227;161m\u2713\033[0m Annotation by {author_name} on \"{text}\"")
+
+def cmd_review(argv):
+    """Open a document for review and optionally block until a verdict (4e).
+
+    Exit codes:
+      0 — Approve
+      3 — Approve with notes (feedback on stdout)
+      2 — Changes requested (feedback on stdout AND stderr for Claude Code hooks)
+      4 — Dismissed (tab or window closed without a verdict)
+      5 — --timeout reached
+      6 — Superseded by a newer review of the same file
+      1 — Error
+    """
+    import time
+    import urllib.error
+
+    _migrate_config_dir()
+    idx = argv.index("--review")
+    filepath = ""
+    if idx + 1 < len(argv) and not argv[idx + 1].startswith("--"):
+        filepath = os.path.abspath(argv[idx + 1])
+    else:
+        filepath = _extract_positional_file(argv, {"--timeout", "--port", "--file"})
+    if not filepath:
+        print("Error: --review requires a filepath", file=sys.stderr)
+        sys.exit(1)
+    if not os.path.isfile(filepath):
+        print(f"Error: file not found: {filepath}", file=sys.stderr)
+        sys.exit(1)
+
+    wait_mode = "--wait" in argv
+    as_json = "--json" in argv
+    explicit_port = None
+    if "--port" in argv:
+        port_str = _flag_value(argv, "--port", "")
+        if not port_str or port_str.startswith("--"):
+            print("Error: --port requires a port number", file=sys.stderr)
+            sys.exit(1)
+        explicit_port = _parse_port_arg(port_str)
+    timeout_sec = None
+    if "--timeout" in argv:
+        timeout_str = _flag_value(argv, "--timeout", "")
+        if not timeout_str or timeout_str.startswith("--"):
+            print("Error: --timeout requires a positive number of seconds", file=sys.stderr)
+            sys.exit(1)
+        try:
+            timeout_sec = float(timeout_str)
+            if not math.isfinite(timeout_sec) or timeout_sec <= 0:
+                raise ValueError("non-positive or non-finite timeout")
+        except ValueError:
+            print(f"Error: invalid --timeout value: {timeout_str}", file=sys.stderr)
+            sys.exit(1)
+
+    try:
+        port = _ensure_review_server(filepath, explicit_port=explicit_port)
+        base = f"http://127.0.0.1:{port}"
+        st, start_resp = _review_http_json(
+            base + "/api/review/start",
+            {"filepath": filepath, "wait": wait_mode},
+            timeout=5.0,
+        )
+        if st != 200 or not start_resp.get("ok"):
+            print(f"Error: failed to start review ({st}): {start_resp}", file=sys.stderr)
+            sys.exit(1)
+        token = start_resp["token"]
+    except Exception as e:
+        print(f"Error: {e}", file=sys.stderr)
+        sys.exit(1)
+
+    if not os.environ.get("DABARAT_NO_BROWSER"):
+        _activate_chrome()
+
+    if not wait_mode:
+        print(f"Review started (token={token}, port={port})", file=sys.stderr)
+        sys.exit(0)
+
+    detached = {"done": False}
+
+    def _detach_once():
+        if detached["done"]:
+            return
+        detached["done"] = True
+        try:
+            _review_http_json(base + "/api/review/detach", {"token": token}, timeout=2.0)
+        except Exception:
+            pass
+
+    def _on_signal(_signum, _frame):
+        _detach_once()
+        sys.exit(128 + _signum)
+
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGINT, _on_signal)
+
+    deadline = (time.monotonic() + timeout_sec) if timeout_sec is not None else None
+    while True:
+        if deadline is not None:
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                _detach_once()
+                sys.exit(5)
+            chunk = min(20.0, rem)
+        else:
+            chunk = 20.0
+
+        try:
+            st, w = _review_http_json(
+                f"{base}/api/review/wait?token={token}&timeout={chunk:.2f}",
+                timeout=chunk + 5.0,
+            )
+        except TimeoutError:
+            # Transient socket/sleep timeout: keep waiting if server is still alive
+            if _server_running(port, timeout=2):
+                continue
+            sys.exit(4)
+        except (OSError, urllib.error.URLError):
+            # Server closed or crashed while waiting -> dismissed
+            sys.exit(4)
+
+        if st == 404:
+            sys.exit(4)
+        if st != 200:
+            print(f"Error: review wait failed ({st}): {w}", file=sys.stderr)
+            sys.exit(1)
+
+        status = w.get("status")
+        if status in ("pending", "deciding"):
+            # "deciding" is a verdict mid-write, not an outcome: poll again
+            continue
+        if status == "dismissed":
+            sys.exit(4)
+        if status == "superseded":
+            sys.exit(6)
+        if status == "decided":
+            verdict = w.get("verdict") or "none"
+            summary = w.get("summary") or ""
+            round_num = w.get("round") or 1
+            eff_path = w.get("filepath") or filepath
+            payload = feedback.build_feedback(
+                eff_path, verdict=verdict, summary=summary, round_num=round_num,
+            )
+            output = (
+                json.dumps(payload, indent=2) + "\n"
+                if as_json
+                else feedback.format_markdown(payload)
+            )
+            sys.stdout.write(output)
+            sys.stdout.flush()
+            if verdict == "approved":
+                sys.exit(0)
+            if verdict == "approved-with-notes":
+                sys.exit(3)
+            if verdict == "changes-requested":
+                # Claude Code hooks pass stderr back to the model on exit 2
+                sys.stderr.write(output)
+                sys.stderr.flush()
+                sys.exit(2)
+            sys.exit(1)
+        # Unexpected terminal state
+        sys.exit(4)
 
 
 def cmd_add(argv):
@@ -359,13 +760,13 @@ def _kill_zombie_on_port(port):
     if not pids:
         return  # Free — or lsof unavailable, in which case bind() will say so
     if _server_running(port):
-        print(f"\033[38;2;243;139;168m✗\033[0m Port {port} is held by a live dabarat instance")
+        print(f"\033[38;2;243;139;168m✗\033[0m Port {port} is held by a live dabarat instance", file=sys.stderr)
         sys.exit(1)
     recorded = _recorded_pid(port)
     unknown = [p for p in pids if p != recorded]
     if unknown:
-        print(f"\033[38;2;243;139;168m✗\033[0m Port {port} is held by non-dabarat process(es): {unknown}")
-        print(f"\033[38;2;88;91;112m  Stop that process or launch with --port <other>.\033[0m")
+        print(f"\033[38;2;243;139;168m✗\033[0m Port {port} is held by non-dabarat process(es): {unknown}", file=sys.stderr)
+        print(f"\033[38;2;88;91;112m  Stop that process or launch with --port <other>.\033[0m", file=sys.stderr)
         sys.exit(1)
     _kill_pids(pids, port)
 
@@ -421,7 +822,7 @@ def _ask_reuse_dialog(already_open, new_files, open_names=None, inst_port=None):
             return "new_window"
         return "cancel"
     except Exception:
-        print("\033[38;2;88;91;112mNote: dialog unavailable — adding to the running instance\033[0m")
+        print("\033[38;2;88;91;112mNote: dialog unavailable — adding to the running instance\033[0m", file=sys.stderr)
         return "add"
 
 
@@ -567,9 +968,33 @@ def cmd_export_pdf(argv):
     output = _flag_value(argv, "-o") or _flag_value(argv, "--output")
     theme = _flag_value(argv, "--theme", "mocha")
     if theme not in _VALID_THEMES:
-        print(f"\033[38;2;243;139;168m\u2717\033[0m Invalid theme: {theme}")
-        print(f"  Valid themes: {', '.join(_VALID_THEMES)}")
+        print(f"\033[38;2;243;139;168m\u2717\033[0m Invalid theme: {theme}", file=sys.stderr)
+        print(f"  Valid themes: {', '.join(_VALID_THEMES)}", file=sys.stderr)
         sys.exit(1)
+
+    paper = (_flag_value(argv, "--paper", "letter") or "letter").strip().lower()
+    if paper not in ("letter", "a4"):
+        print(f"\033[38;2;243;139;168m\u2717\033[0m Invalid paper size: {paper} (expected letter or a4)", file=sys.stderr)
+        sys.exit(1)
+
+    page_numbers = ("--page-numbers" in argv) or ("--footer" in argv)
+    footer_title = _flag_value(argv, "--footer-title", "")
+    if "--footer" in argv and not footer_title:
+        footer_title = os.path.splitext(os.path.basename(filepath))[0]
+    show_footer = bool(page_numbers or footer_title)
+    import dabarat.server as _srv
+    break_before = _srv._parse_break_before(_flag_value(argv, "--break-before", ""))
+    if break_before is None:
+        print("Error: --break-before must be h1, h2, or h1,h2", file=sys.stderr)
+        sys.exit(1)
+    cfg = _srv._read_config()
+    if "--justify" in argv:
+        justify = True
+    elif "--no-justify" in argv:
+        justify = False
+    else:
+        justify = bool(cfg.get("justify"))
+    endnotes = False if "--no-endnotes" in argv else True
 
     if not output:
         stem = os.path.splitext(filepath)[0]
@@ -619,17 +1044,30 @@ def cmd_export_pdf(argv):
     # --date must be the only one (a default-then-override pair silently
     # ignored the flag)
     date = _flag_value(argv, "--date") or datetime.date.today().isoformat()
-    url = f"http://127.0.0.1:{port}?theme={theme}&export=1&date={quote(date)}"
+    url = (
+        f"http://127.0.0.1:{port}?theme={theme}&export=1&date={quote(date)}"
+        f"&paper={paper}&justify={'1' if justify else '0'}"
+    )
+    if show_footer:
+        url += "&footer=1"
+    if break_before:
+        url += f"&break={quote(break_before)}"
+    if endnotes:
+        url += "&endnotes=1"
 
     try:
         print_to_pdf(
             page_url=url,
             output_path=output,
             chrome_path=chrome,
+            paper=paper,
+            page_numbers=page_numbers,
+            footer_title=footer_title,
+            theme=theme,
         )
         size_kb = os.path.getsize(output) / 1024
         print(f"\033[38;2;166;227;161m\u2713\033[0m {os.path.basename(output)} ({size_kb:.0f} KB)")
-        print(f"\033[38;2;88;91;112m  Theme: {theme} \u00b7 {output}\033[0m")
+        print(f"\033[38;2;88;91;112m  Theme: {theme} \u00b7 {paper.upper()} \u00b7 {output}\033[0m")
     except Exception as e:
         if os.path.isfile(output):
             try:
@@ -672,7 +1110,7 @@ def cmd_serve(argv):
         ws_path = os.path.abspath(ws_path)
         ws_data = workspace.read_workspace(ws_path)
         if ws_data is None:
-            print(f"\033[38;2;243;139;168m\u2717\033[0m Invalid workspace: {ws_path}")
+            print(f"\033[38;2;243;139;168m\u2717\033[0m Invalid workspace: {ws_path}", file=sys.stderr)
             sys.exit(1)
         # Set server-side workspace state
         import dabarat.server as _srv
@@ -685,21 +1123,24 @@ def cmd_serve(argv):
     if not files and not ws_path:
         recovered = _load_tab_state(port)
         if not recovered:
-            print("Error: no files specified")
+            print("Error: no files specified", file=sys.stderr)
             sys.exit(1)
         # Guard against restoring a runaway session (the 92-tab case) —
         # the state file is already consumed, so Start Fresh just drops it
         if len(recovered) > 20 and not _ask_restore_session(len(recovered)):
             print(f"\033[38;2;88;91;112mPrevious session discarded "
-                  f"({len(recovered)} tabs).\033[0m")
+                  f"({len(recovered)} tabs).\033[0m", file=sys.stderr)
             sys.exit(0)
 
     # Tab reuse: if any instances are running, ask what to do.
-    # Every outcome here is non-destructive \u2014 running servers are never killed.
+    # Every outcome here is non-destructive — running servers are never killed.
     live = _live_instances()
-    if live and files and "--new-window" in argv:
+    if "--no-reuse-dialog" in argv:
+        if _port_listeners(port):
+            port = _find_free_port()
+    elif live and files and "--new-window" in argv:
         port = _find_free_port()
-        print(f"\033[38;2;88;91;112mOpening new window on port {port}\033[0m")
+        print(f"\033[38;2;88;91;112mOpening new window on port {port}\033[0m", file=sys.stderr)
     elif live and files:
         instances_info = []
         for inst_port, inst_pid in live:
@@ -730,22 +1171,22 @@ def cmd_serve(argv):
             results = _add_to_running(target_port, files)
             for name, status in results:
                 icon = "\033[38;2;166;227;161m\u2713\033[0m" if "fail" not in status else "\033[38;2;243;139;168m\u2717\033[0m"
-                print(f"{icon} {name} ({status})")
-            print(f"\033[38;2;88;91;112mServer already running at http://127.0.0.1:{target_port}\033[0m")
+                print(f"{icon} {name} ({status})", file=sys.stderr)
+            print(f"\033[38;2;88;91;112mServer already running at http://127.0.0.1:{target_port}\033[0m", file=sys.stderr)
             _activate_chrome()
             sys.exit(0)
         elif choice == "cancel":
-            print("\033[38;2;88;91;112mCancelled.\033[0m")
+            print("\033[38;2;88;91;112mCancelled.\033[0m", file=sys.stderr)
             sys.exit(0)
         else:  # new_window
             port = _find_free_port()
-            print(f"\033[38;2;88;91;112mOpening new window on port {port}\033[0m")
+            print(f"\033[38;2;88;91;112mOpening new window on port {port}\033[0m", file=sys.stderr)
     if len(live) >= max_inst:
-        print(f"\033[38;2;243;139;168m\u2717 Instance limit reached ({len(live)}/{max_inst})\033[0m")
+        print(f"\033[38;2;243;139;168m\u2717 Instance limit reached ({len(live)}/{max_inst})\033[0m", file=sys.stderr)
         for p, pid in sorted(live):
-            print(f"  \033[38;2;137;180;250m\u25cf\033[0m http://127.0.0.1:{p}  (pid {pid})")
-        print(f"\n\033[38;2;88;91;112mUse --add to open files in an existing instance,")
-        print(f"or --max-instances N to raise the limit.\033[0m")
+            print(f"  \033[38;2;137;180;250m\u25cf\033[0m http://127.0.0.1:{p}  (pid {pid})", file=sys.stderr)
+        print(f"\n\033[38;2;88;91;112mUse --add to open files in an existing instance,", file=sys.stderr)
+        print(f"or --max-instances N to raise the limit.\033[0m", file=sys.stderr)
         sys.exit(1)
 
     _kill_zombie_on_port(port)
@@ -755,15 +1196,15 @@ def cmd_serve(argv):
         if os.path.isfile(fp):
             PreviewHandler.add_tab(fp)
         else:
-            print(f"Warning: {fp} not found, skipping")
+            print(f"Warning: {fp} not found, skipping", file=sys.stderr)
 
     for fp in recovered:
         PreviewHandler.add_tab(fp)
     if recovered:
-        print(f"\033[38;2;166;227;161m✓\033[0m Restored {len(recovered)} tab(s) from previous session")
+        print(f"\033[38;2;166;227;161m✓\033[0m Restored {len(recovered)} tab(s) from previous session", file=sys.stderr)
 
     if not PreviewHandler._tabs and not ws_path:
-        print("Error: no valid files to open")
+        print("Error: no valid files to open", file=sys.stderr)
         sys.exit(1)
 
     PreviewHandler._max_instances = max_inst
@@ -778,65 +1219,110 @@ def cmd_serve(argv):
 
     if PreviewHandler._tabs:
         filenames = [os.path.basename(t["filepath"]) for t in PreviewHandler._tabs.values()]
-        print(f"\033[38;2;137;180;250m\U0001f4c4 {', '.join(filenames)}\033[0m")
+        print(f"\033[38;2;137;180;250m\U0001f4c4 {', '.join(filenames)}\033[0m", file=sys.stderr)
     elif ws_path:
         ws_name = ws_data.get("name", os.path.basename(ws_path))
         n_folders = len(ws_data.get("folders", []))
         n_files = len(ws_data.get("files", []))
-        print(f"\033[38;2;137;180;250m\U0001f4c1 {ws_name} ({n_folders} folders, {n_files} files)\033[0m")
-    print(f"\033[38;2;166;227;161m\U0001f310 http://127.0.0.1:{port}\033[0m")
+        print(f"\033[38;2;137;180;250m\U0001f4c1 {ws_name} ({n_folders} folders, {n_files} files)\033[0m", file=sys.stderr)
+    print(f"\033[38;2;166;227;161m\U0001f310 http://127.0.0.1:{port}\033[0m", file=sys.stderr)
     # `live` (scanned above, before this instance registered) + this one —
     # a second scan would re-pay every sibling probe just to print a count
     inst_count = len(live) + 1
     features = "Live reload \u00b7 Catppuccin \u00b7 Tabs \u00b7 Annotations"
     if ws_path:
         features += " \u00b7 Workspace"
-    print(f"\033[38;2;88;91;112m\u26a1 {features} \u00b7 Instance {inst_count}/{max_inst}\033[0m")
-    print("\nCtrl+C to stop")
+    print(f"\033[38;2;88;91;112m\u26a1 {features} \u00b7 Instance {inst_count}/{max_inst}\033[0m", file=sys.stderr)
+    print("\nCtrl+C to stop", file=sys.stderr)
 
-    # Launch in Chrome --app mode
+    # Launch in Chrome --app mode (skip when DABARAT_NO_BROWSER=1)
     url = f"http://127.0.0.1:{port}"
-    chrome = _find_chrome()
-    if chrome:
-        subprocess.Popen(
-            [chrome, f"--app={url}"],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-    else:
-        webbrowser.open(url)
+    if not os.environ.get("DABARAT_NO_BROWSER"):
+        chrome = _find_chrome()
+        if chrome:
+            subprocess.Popen(
+                [chrome, f"--app={url}"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        else:
+            webbrowser.open(url)
 
     try:
         server.serve_forever()
         # serve_forever returns when /api/shutdown stops the loop; exiting
         # normally unwinds through the atexit cleanup (PID file + tabs.json)
-        print("\n\033[38;2;88;91;112mStopped via /api/shutdown.\033[0m")
+        print("\n\033[38;2;88;91;112mStopped via /api/shutdown.\033[0m", file=sys.stderr)
     except KeyboardInterrupt:
-        print("\n\033[38;2;88;91;112mStopped.\033[0m")
+        print("\n\033[38;2;88;91;112mStopped.\033[0m", file=sys.stderr)
     server.server_close()
 
 
+_MODE_FLAGS = frozenset((
+    "--review", "--feedback", "--reply", "--resolve",
+    "--annotate", "--add", "--export-pdf",
+))
+_VALUE_FLAGS = frozenset((
+    "--port", "--author", "--max-instances", "--workspace",
+    "--text", "--comment", "--type", "--file", "--timeout",
+    "-o", "--output", "--theme", "--date", "--paper",
+    "--footer-title", "--break-before",
+))
+
+
+def _detect_mode(argv):
+    """Scan argv skipping option-value slots so a payload like `--comment "--review"`
+    never hijacks subcommand dispatch."""
+    i = 1
+    while i < len(argv):
+        arg = argv[i]
+        if arg in _MODE_FLAGS:
+            return arg
+        if arg in _VALUE_FLAGS:
+            i += 2
+            continue
+        i += 1
+    return None
+
+
 def main():
-    if "--annotate" in sys.argv:
+    mode = _detect_mode(sys.argv)
+    if mode == "--review":
+        cmd_review(sys.argv)
+        sys.exit(0)
+    if mode == "--feedback":
+        cmd_feedback(sys.argv)
+        sys.exit(0)
+    if mode == "--reply":
+        cmd_reply(sys.argv)
+        sys.exit(0)
+    if mode == "--resolve":
+        cmd_resolve(sys.argv)
+        sys.exit(0)
+    if mode == "--annotate":
         cmd_annotate(sys.argv)
         sys.exit(0)
-
-    if "--add" in sys.argv:
+    if mode == "--add":
         cmd_add(sys.argv)
         sys.exit(0)
-
-    if "--export-pdf" in sys.argv:
+    if mode == "--export-pdf":
         cmd_export_pdf(sys.argv)
         sys.exit(0)
 
     if len(sys.argv) < 2:
-        print("Usage:")
-        print("  dabarat <file.md> [file2.md ...] [--port PORT] [--author NAME]")
-        print("  dabarat --workspace <path.dabarat-workspace> [--port PORT]")
-        print("  dabarat --add <file.md> [--port PORT]")
-        print("  dabarat --export-pdf <file.md> [-o output.pdf] [--theme mocha]")
-        print('  dabarat --annotate <file.md> --text "..." --comment "..." [--author NAME]')
-        print(f"  --max-instances N  (default {MAX_INSTANCES})")
+        print("Usage:", file=sys.stderr)
+        print("  dabarat <file.md> [file2.md ...] [--port PORT] [--author NAME]", file=sys.stderr)
+        print("  dabarat --workspace <path.dabarat-workspace> [--port PORT]", file=sys.stderr)
+        print("  dabarat --add <file.md> [--port PORT]", file=sys.stderr)
+        print("  dabarat --export-pdf <file.md> [-o output.pdf] [--theme mocha]", file=sys.stderr)
+        print("          [--paper letter|a4] [--page-numbers] [--footer] [--footer-title TEXT]", file=sys.stderr)
+        print("          [--break-before h1|h2|h1,h2] [--justify|--no-justify] [--no-endnotes]", file=sys.stderr)
+        print('  dabarat --annotate <file.md> --text "..." --comment "..." [--author NAME]', file=sys.stderr)
+        print("  dabarat --feedback <file.md> [--json] [--include-ai]", file=sys.stderr)
+        print('  dabarat --reply <ID> <file.md> --comment "..." [--author NAME]', file=sys.stderr)
+        print("  dabarat --resolve <ID> <file.md>", file=sys.stderr)
+        print("  dabarat --review <file.md> [--wait] [--timeout SEC] [--json]", file=sys.stderr)
+        print(f"  --max-instances N  (default {MAX_INSTANCES})", file=sys.stderr)
         sys.exit(1)
 
     cmd_serve(sys.argv)

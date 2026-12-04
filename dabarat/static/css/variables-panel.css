@@ -51,13 +51,13 @@
 [data-theme="latte"] .gutter-tab-count,
 [data-theme="vellum"] .gutter-tab-count,
 [data-theme="rose-pine-dawn"] .gutter-tab-count,
-[data-theme="tokyo-light"] .gutter-tab-count {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .gutter-tab-count {
   background: var(--ctp-mantle);
 }
 [data-theme="latte"] .gutter-tab.active .gutter-tab-count,
 [data-theme="vellum"] .gutter-tab.active .gutter-tab-count,
 [data-theme="rose-pine-dawn"] .gutter-tab.active .gutter-tab-count,
-[data-theme="tokyo-light"] .gutter-tab.active .gutter-tab-count {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .gutter-tab.active .gutter-tab-count {
   background: var(--ctp-surface0);
 }
 
@@ -303,32 +303,32 @@
 [data-theme="latte"] .var-card,
 [data-theme="vellum"] .var-card,
 [data-theme="rose-pine-dawn"] .var-card,
-[data-theme="tokyo-light"] .var-card { border-left-color: rgba(var(--ctp-mauve-rgb), 0.3); }
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .var-card { border-left-color: rgba(var(--ctp-mauve-rgb), 0.3); }
 [data-theme="latte"] .var-card-badge.type-string,
 [data-theme="vellum"] .var-card-badge.type-string,
 [data-theme="rose-pine-dawn"] .var-card-badge.type-string,
-[data-theme="tokyo-light"] .var-card-badge.type-string { background: rgba(var(--ctp-blue-rgb),0.1); }
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .var-card-badge.type-string { background: rgba(var(--ctp-blue-rgb),0.1); }
 [data-theme="latte"] .var-card-badge.type-integer,
 [data-theme="vellum"] .var-card-badge.type-integer,
 [data-theme="rose-pine-dawn"] .var-card-badge.type-integer,
-[data-theme="tokyo-light"] .var-card-badge.type-integer { background: rgba(var(--ctp-peach-rgb),0.1); }
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .var-card-badge.type-integer { background: rgba(var(--ctp-peach-rgb),0.1); }
 [data-theme="latte"] .var-card-badge.type-boolean,
 [data-theme="vellum"] .var-card-badge.type-boolean,
 [data-theme="rose-pine-dawn"] .var-card-badge.type-boolean,
-[data-theme="tokyo-light"] .var-card-badge.type-boolean { background: rgba(var(--ctp-green-rgb),0.1); }
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .var-card-badge.type-boolean { background: rgba(var(--ctp-green-rgb),0.1); }
 [data-theme="latte"] .var-card-badge.required,
 [data-theme="vellum"] .var-card-badge.required,
 [data-theme="rose-pine-dawn"] .var-card-badge.required,
-[data-theme="tokyo-light"] .var-card-badge.required { background: rgba(var(--ctp-red-rgb),0.08); }
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .var-card-badge.required { background: rgba(var(--ctp-red-rgb),0.08); }
 [data-theme="latte"] .var-card-badge.type-unknown,
 [data-theme="vellum"] .var-card-badge.type-unknown,
 [data-theme="rose-pine-dawn"] .var-card-badge.type-unknown,
-[data-theme="tokyo-light"] .var-card-badge.type-unknown { background: rgba(var(--ctp-overlay0-rgb),0.12); }
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .var-card-badge.type-unknown { background: rgba(var(--ctp-overlay0-rgb),0.12); }
 [data-theme="latte"] .var-card-badge.undeclared,
 [data-theme="vellum"] .var-card-badge.undeclared,
 [data-theme="rose-pine-dawn"] .var-card-badge.undeclared,
-[data-theme="tokyo-light"] .var-card-badge.undeclared { background: rgba(var(--ctp-red-rgb),0.08); border: 1px dashed rgba(var(--ctp-red-rgb),0.3); }
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .var-card-badge.undeclared { background: rgba(var(--ctp-red-rgb),0.08); border: 1px dashed rgba(var(--ctp-red-rgb),0.3); }
 [data-theme="latte"] .var-fill-toggle.active,
 [data-theme="vellum"] .var-fill-toggle.active,
 [data-theme="rose-pine-dawn"] .var-fill-toggle.active,
-[data-theme="tokyo-light"] .var-fill-toggle.active { background: rgba(var(--ctp-blue-rgb),0.08); }
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .var-fill-toggle.active { background: rgba(var(--ctp-blue-rgb),0.08); }

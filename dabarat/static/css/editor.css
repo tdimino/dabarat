@@ -230,7 +230,7 @@ body.edit-mode .edit-body {
 [data-theme="latte"] body.edit-dirty .edit-mode-badge,
 [data-theme="vellum"] body.edit-dirty .edit-mode-badge,
 [data-theme="rose-pine-dawn"] body.edit-dirty .edit-mode-badge,
-[data-theme="tokyo-light"] body.edit-dirty .edit-mode-badge {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) body.edit-dirty .edit-mode-badge {
   background: rgba(var(--ctp-yellow-rgb), 0.15);
   border-color: rgba(var(--ctp-yellow-rgb), 0.35);
   color: var(--ctp-text);
@@ -239,35 +239,35 @@ body.edit-mode .edit-body {
 [data-theme="latte"] #tiptap-editor .ProseMirror ::selection,
 [data-theme="vellum"] #tiptap-editor .ProseMirror ::selection,
 [data-theme="rose-pine-dawn"] #tiptap-editor .ProseMirror ::selection,
-[data-theme="tokyo-light"] #tiptap-editor .ProseMirror ::selection {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #tiptap-editor .ProseMirror ::selection {
   background: rgba(var(--ctp-blue-rgb), 0.15);
 }
 
 [data-theme="latte"] .edit-fmt-btn,
 [data-theme="vellum"] .edit-fmt-btn,
 [data-theme="rose-pine-dawn"] .edit-fmt-btn,
-[data-theme="tokyo-light"] .edit-fmt-btn {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .edit-fmt-btn {
   color: var(--ctp-subtext1);
 }
 
 [data-theme="latte"] #edit-status,
 [data-theme="vellum"] #edit-status,
 [data-theme="rose-pine-dawn"] #edit-status,
-[data-theme="tokyo-light"] #edit-status {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #edit-status {
   color: var(--ctp-subtext1);
 }
 
 [data-theme="latte"] .edit-toolbar-sep,
 [data-theme="vellum"] .edit-toolbar-sep,
 [data-theme="rose-pine-dawn"] .edit-toolbar-sep,
-[data-theme="tokyo-light"] .edit-toolbar-sep {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .edit-toolbar-sep {
   background: var(--ctp-surface2);
 }
 
 [data-theme="latte"] #edit-save-btn.dirty,
 [data-theme="vellum"] #edit-save-btn.dirty,
 [data-theme="rose-pine-dawn"] #edit-save-btn.dirty,
-[data-theme="tokyo-light"] #edit-save-btn.dirty {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #edit-save-btn.dirty {
   color: var(--ctp-text);
 }
 
@@ -298,14 +298,14 @@ body.edit-mode .edit-body {
 [data-theme="latte"] #edit-toggle,
 [data-theme="vellum"] #edit-toggle,
 [data-theme="rose-pine-dawn"] #edit-toggle,
-[data-theme="tokyo-light"] #edit-toggle {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #edit-toggle {
   background: rgba(var(--ctp-mantle-rgb), 0.8);
 }
 @supports (backdrop-filter: blur(8px)) {
   [data-theme="latte"] #edit-toggle,
   [data-theme="vellum"] #edit-toggle,
   [data-theme="rose-pine-dawn"] #edit-toggle,
-  [data-theme="tokyo-light"] #edit-toggle {
+  :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #edit-toggle {
     background: rgba(var(--ctp-mantle-rgb), 0.6);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);

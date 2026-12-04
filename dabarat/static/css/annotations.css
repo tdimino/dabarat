@@ -83,7 +83,7 @@
 [data-theme="latte"] .ann-bubble,
 [data-theme="vellum"] .ann-bubble,
 [data-theme="rose-pine-dawn"] .ann-bubble,
-[data-theme="tokyo-light"] .ann-bubble {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .ann-bubble {
   background: var(--ctp-mantle);
   box-shadow: var(--elevation-1);
 }
@@ -519,7 +519,7 @@ mark.annotation-highlight[data-type="bookmark"]   { --ann-rgb: var(--ann-bookmar
 [data-theme="latte"] #annotation-form,
 [data-theme="vellum"] #annotation-form,
 [data-theme="rose-pine-dawn"] #annotation-form,
-[data-theme="tokyo-light"] #annotation-form {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #annotation-form {
   background: var(--ctp-mantle);
   border-color: var(--ctp-overlay0);
   box-shadow: var(--elevation-1);
@@ -528,14 +528,14 @@ mark.annotation-highlight[data-type="bookmark"]   { --ann-rgb: var(--ann-bookmar
 [data-theme="latte"] .ann-form-label,
 [data-theme="vellum"] .ann-form-label,
 [data-theme="rose-pine-dawn"] .ann-form-label,
-[data-theme="tokyo-light"] .ann-form-label {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .ann-form-label {
   color: var(--ctp-subtext0);
 }
 
 [data-theme="latte"] .ann-type-btn,
 [data-theme="vellum"] .ann-type-btn,
 [data-theme="rose-pine-dawn"] .ann-type-btn,
-[data-theme="tokyo-light"] .ann-type-btn {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .ann-type-btn {
   color: var(--ctp-subtext1);
   border-color: var(--ctp-overlay0);
 }
@@ -543,11 +543,11 @@ mark.annotation-highlight[data-type="bookmark"]   { --ann-rgb: var(--ann-bookmar
 [data-theme="latte"] #annotation-form input[type="text"],
 [data-theme="vellum"] #annotation-form input[type="text"],
 [data-theme="rose-pine-dawn"] #annotation-form input[type="text"],
-[data-theme="tokyo-light"] #annotation-form input[type="text"],
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #annotation-form input[type="text"],
 [data-theme="latte"] #annotation-form textarea,
 [data-theme="vellum"] #annotation-form textarea,
 [data-theme="rose-pine-dawn"] #annotation-form textarea,
-[data-theme="tokyo-light"] #annotation-form textarea {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #annotation-form textarea {
   background: var(--card-bg);
   border-color: var(--ctp-overlay0);
 }
@@ -555,7 +555,7 @@ mark.annotation-highlight[data-type="bookmark"]   { --ann-rgb: var(--ann-bookmar
 [data-theme="latte"] .ann-btn-ghost,
 [data-theme="vellum"] .ann-btn-ghost,
 [data-theme="rose-pine-dawn"] .ann-btn-ghost,
-[data-theme="tokyo-light"] .ann-btn-ghost {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .ann-btn-ghost {
   color: var(--ctp-subtext0);
 }
 

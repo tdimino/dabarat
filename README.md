@@ -27,7 +27,7 @@ AI-native markdown previewer with annotations, bookmarks, and live reload. Zero 
 - **Global bookmark index**—bookmarks persist to `~/.claude/bookmarks/` with an `INDEX.md` and per-snippet files
 - **Notes outlive their passage**—when anchored text is rewritten or deleted, its annotations stay in the sidecar until you delete them
 - **Sidecar integrity**—annotation writes are locked and atomic (tempfile + rename); a sidecar that fails to parse is quarantined as `.corrupt-<ts>` and reported, never silently overwritten
-- **8 themes with cross-window persistence**—4 dark (Ink, Mocha, Rosé Pine, Tokyo Storm) + 4 light (Vellum, Latte, Rosé Pine Dawn, Tokyo Light), toggled in the status bar or settings panel. Theme choice persists to `~/.dabarat/config.json` so new windows on different ports inherit the same theme. Ink and Vellum are *The Scholar's Codex* pair: parchment-and-iron-gall register with tungsten gold and rubricated red-ochre signature accents. Every theme is contrast-audited (WCAG AA) by `scripts/color-audit/`—zero failures across all 8, enforced by a color-role token layer. Light themes carry accent washes instead of grey slabs: a blue-tinted home ground and tab bar, and a rose inline-code pill.
+- **12 themes with cross-window persistence**—6 dark (Kaphtor, Plasma, Ink, Mocha, Rosé Pine, Tokyo Storm) + 6 light (Kaphtor Day, Plasma Light, Vellum, Latte, Rosé Pine Dawn, Tokyo Light), toggled in the status bar or settings panel. Kaphtor, the default on a fresh install, is a printed dictionary: serif headings at regular weight, ink links with a grey rule, mono labels. Plasma is a product workspace: one grotesk at two weights, a single ground, a floating rail. Both pairs name Neue Haas Grotesk first and fall back to Inter Tight. Theme choice persists to `~/.dabarat/config.json` so new windows on different ports inherit the same theme. Ink and Vellum are *The Scholar's Codex* pair: parchment-and-iron-gall register with tungsten gold and rubricated red-ochre signature accents. Every theme is contrast-audited (WCAG AA) by `scripts/color-audit/`—zero failures across all 12, enforced by a color-role token layer. Light themes carry accent washes instead of grey slabs: a blue-tinted home ground and tab bar, and a rose inline-code pill.
 - **Resizable TOC sidebar**—drag the right edge to adjust width (persisted across sessions)
 - **Deterministic TOC navigation**—clicks always jump (even re-clicks on the same heading), with scroll-spy highlighting, deep-link `#hash` support, and stale-hash cleanup across tabs and re-renders
 - **Justified text mode**—floating mauve button toggles `text-align: justify` with auto-hyphenation on paragraphs and list items (headings, code, and tables untouched). Also via command palette. Preference persists across reloads and windows via localStorage and `~/.dabarat/config.json`
@@ -103,7 +103,7 @@ python3 -m dabarat --annotate document.md \
 |---------|---------|---------------------------|-----------|----------|
 | Dependencies | **0** (Python stdlib) | Svelte + npm ecosystem | Node.js + npm | Web service |
 | Annotation types | 5 (comment, question, suggestion, flag, bookmark) | Comments only | Inline comments | AI feedback |
-| Themes | 8 (4 dark + 4 light, incl. Ink/Vellum scholar pair) | Basic | Terminal | Web UI |
+| Themes | 12 (6 dark + 6 light, incl. Ink/Vellum scholar pair) | Basic | Terminal | Web UI |
 | Live reload | Yes (500ms) | No | No | N/A |
 | Multi-tab | Yes | No | Yes | No |
 | Threaded replies | Yes | No | No | No |

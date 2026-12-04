@@ -262,8 +262,8 @@
   html[data-theme="latte"] body,
   html[data-theme="rose-pine-dawn"],
   html[data-theme="rose-pine-dawn"] body,
-  html[data-theme="tokyo-light"],
-  html[data-theme="tokyo-light"] body {
+  html:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]),
+  html:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) body {
     background: #fff !important;
   }
   /* pair-scoped: Vellum parchment */

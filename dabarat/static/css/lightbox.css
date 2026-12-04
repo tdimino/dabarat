@@ -23,7 +23,7 @@
 [data-theme="latte"] .lightbox,
 [data-theme="vellum"] .lightbox,
 [data-theme="rose-pine-dawn"] .lightbox,
-[data-theme="tokyo-light"] .lightbox {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .lightbox {
   background: rgba(var(--ctp-mantle-rgb), 0.75);
 }
 

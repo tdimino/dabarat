@@ -28,14 +28,14 @@
 [data-theme="latte"] #annotations-toggle,
 [data-theme="vellum"] #annotations-toggle,
 [data-theme="rose-pine-dawn"] #annotations-toggle,
-[data-theme="tokyo-light"] #annotations-toggle {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #annotations-toggle {
   background: rgba(var(--ctp-mantle-rgb), 0.8);
 }
 @supports (backdrop-filter: blur(8px)) {
   [data-theme="latte"] #annotations-toggle,
   [data-theme="vellum"] #annotations-toggle,
   [data-theme="rose-pine-dawn"] #annotations-toggle,
-  [data-theme="tokyo-light"] #annotations-toggle {
+  :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #annotations-toggle {
     background: rgba(var(--ctp-mantle-rgb), 0.6);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
@@ -101,14 +101,14 @@
 [data-theme="latte"] #justify-toggle,
 [data-theme="vellum"] #justify-toggle,
 [data-theme="rose-pine-dawn"] #justify-toggle,
-[data-theme="tokyo-light"] #justify-toggle {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #justify-toggle {
   background: rgba(var(--ctp-mantle-rgb), 0.8);
 }
 @supports (backdrop-filter: blur(8px)) {
   [data-theme="latte"] #justify-toggle,
   [data-theme="vellum"] #justify-toggle,
   [data-theme="rose-pine-dawn"] #justify-toggle,
-  [data-theme="tokyo-light"] #justify-toggle {
+  :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #justify-toggle {
     background: rgba(var(--ctp-mantle-rgb), 0.6);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);

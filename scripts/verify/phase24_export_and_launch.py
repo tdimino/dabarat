@@ -45,6 +45,7 @@ import phase12_instances_tabs as p12                              # noqa: E402
 ALL_THEMES = [
     "ink", "vellum", "mocha", "latte",
     "rose-pine", "rose-pine-dawn", "tokyo-storm", "tokyo-light",
+    "kaphtor", "kaphtor-day", "plasma", "plasma-light",
 ]
 
 
@@ -380,10 +381,13 @@ def main() -> int:
             # the 8 exports must use its own set of fill colours
             palettes = {th: pdf_fill_colours(work / f"theme-{th}.pdf") for th in theme_ok}
             distinct_palettes = len({p for p in palettes.values() if p})
-            report(dom_ok and len(theme_ok) == 8 and api_pdf_ok and distinct_palettes == 8,
-                   "V3 (4f) endnotes (date-safe, unplaced last, resolved excluded), 8 themes each "
+            n_themes = len(ALL_THEMES)
+            report(dom_ok and len(theme_ok) == n_themes and api_pdf_ok
+                   and distinct_palettes == n_themes,
+                   f"V3 (4f) endnotes (date-safe, unplaced last, resolved excluded), {n_themes} themes each "
                    "printing its own colours, and footerTitle-only API pass",
-                   f"dom_ok={dom_ok} themes={len(theme_ok)}/8 distinct_palettes={distinct_palettes}/8 "
+                   f"dom_ok={dom_ok} themes={len(theme_ok)}/{n_themes} "
+                   f"distinct_palettes={distinct_palettes}/{n_themes} "
                    f"api_pdf={api_pdf_ok} ({dom_detail})")
 
             # ── V4 (2h): Non-destructive activateSeq + live execution of extracted open-helper.py + Tanit .icns ──

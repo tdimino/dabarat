@@ -8,6 +8,7 @@
   margin-right: auto;
   padding: 48px 56px 80px;
   contain: content;
+  color: var(--prose-ink);   /* body ink in every theme but the Kaphtor pair */
 }
 
 #content h1,
@@ -316,3 +317,150 @@ h1, h2, .home-title, .home-quote-text, .home-card-filename, .status-banner span 
 .tab-overflow-count, .diff-stat, .diff-line-num, #word-count {
   font-variant-numeric: tabular-nums;
 }
+
+/* ══════════════════════════════════════════════════════════
+   Kaphtor family (kaphtor, kaphtor-day) — after the Linear A Lexicon
+
+   A printed dictionary: serif headings at regular weight, body one ink
+   tier under them, ink links with a grey underline, plain mono code,
+   mono uppercase labels, boxed tables. Colour stays out of prose.
+   [data-theme^="kaphtor"] matches both halves of the pair.
+   ══════════════════════════════════════════════════════════ */
+[data-theme^="kaphtor"] #content,
+[data-theme^="kaphtor"] .ProseMirror { line-height: 1.65; }
+[data-theme^="kaphtor"] :is(h1, h2, h3, h4) {
+  font-family: var(--font-serif);
+  font-weight: 400;
+  color: var(--ctp-text);
+  border-bottom: none;
+  padding-bottom: 0;
+}
+[data-theme^="kaphtor"] h1 { font-size: 1.87em; line-height: 1.18; letter-spacing: -0.035em; margin-bottom: 0.7em; }
+[data-theme^="kaphtor"] h2 { font-size: 1.3em; letter-spacing: -0.02em; margin-top: 2.2em; }
+[data-theme^="kaphtor"] h3 { font-size: 1.1em; letter-spacing: -0.01em; }
+[data-theme^="kaphtor"] h4 { font-size: 1em; font-style: italic; letter-spacing: 0; }
+/* h5 and h6 are the site's eyebrow: tracked uppercase mono */
+[data-theme^="kaphtor"] :is(h5, h6) {
+  font-family: var(--font-mono);
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--ctp-subtext1);
+}
+/* 12px and 11.25px at the 15px default: labels stay at or above 11px */
+[data-theme^="kaphtor"] h5 { font-size: 0.8em; }
+[data-theme^="kaphtor"] h6 { font-size: 0.75em; color: var(--home-meta); }
+[data-theme^="kaphtor"] strong { font-weight: 500; }
+[data-theme^="kaphtor"] #content a:not([data-footnote-backref]),
+[data-theme^="kaphtor"] .ProseMirror a {
+  color: var(--ctp-text);
+  text-decoration: underline;
+  /* The site draws this rule in its line grey (2.4:1). Link and body ink
+     are 1.8:1 apart, so the rule is the cue and has to clear 3:1 */
+  text-decoration-color: var(--ctp-overlay2);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+[data-theme^="kaphtor"] #content a:not([data-footnote-backref]):hover,
+[data-theme^="kaphtor"] .ProseMirror a:hover {
+  color: var(--ctp-text);
+  text-decoration-color: var(--ctp-text);
+}
+[data-theme^="kaphtor"] #content a[data-footnote-ref] { text-decoration: none; font-weight: 500; }
+[data-theme^="kaphtor"] :not(pre) > code {
+  background: none;
+  padding: 0;
+  font-size: 0.84em;
+}
+[data-theme^="kaphtor"] pre { border-color: var(--ctp-surface1); }
+[data-theme^="kaphtor"] blockquote {
+  border-left-color: var(--ctp-surface2);
+  font-family: var(--font-serif);
+  font-size: 1.06em;
+}
+[data-theme^="kaphtor"] hr {
+  width: 100%;
+  border: none;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--ctp-surface1) 5%, var(--ctp-surface1) 95%, transparent);
+}
+[data-theme^="kaphtor"] .table-scroll {
+  border: 1px solid var(--ctp-surface1);
+  border-radius: var(--radius-lg);
+}
+[data-theme^="kaphtor"] th {
+  background: var(--ctp-surface0);
+  color: var(--home-meta);
+  font-weight: 500;
+  font-size: 0.9em;
+  white-space: nowrap;
+}
+[data-theme^="kaphtor"] td { border-bottom-color: var(--ctp-surface1); }
+[data-theme^="kaphtor"] table:not(.dense) tr:last-child > td { border-bottom: none; }
+[data-theme^="kaphtor"] .content-figure figcaption { font-style: normal; }
+
+/* ══════════════════════════════════════════════════════════
+   Plasma family (plasma, plasma-light) — after the Plasma app
+
+   A product workspace: one sans at 400 and 500, small medium-weight
+   headings with no colour or rule, blue links without underline, a
+   bordered inline-code pill, callout quotes, open ruled tables.
+   The app sets h3–h6 at body size; here h3 keeps a step so a long
+   document still shows its outline.
+   ══════════════════════════════════════════════════════════ */
+[data-theme^="plasma"] #content,
+[data-theme^="plasma"] .ProseMirror { line-height: 1.571; }   /* 22 on 14 */
+[data-theme^="plasma"] :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--font-sans);
+  font-weight: 500;
+  color: var(--ctp-text);
+  border-bottom: none;
+  padding-bottom: 0;
+  text-transform: none;
+  font-variant-caps: normal;
+  letter-spacing: 0;
+}
+[data-theme^="plasma"] h1 { font-size: 1.71em; line-height: 1.25; letter-spacing: -0.015em; margin: 1.4em 0 0.35em; }
+[data-theme^="plasma"] h2 { font-size: 1.286em; line-height: 1.33; letter-spacing: -0.015em; margin: 1.5em 0 0.4em; }
+[data-theme^="plasma"] h3 { font-size: 1.08em; margin: 1.4em 0 0.3em; }
+[data-theme^="plasma"] :is(h4, h5, h6) { font-size: 1em; margin: 1.4em 0 0.3em; }
+[data-theme^="plasma"] :is(h5, h6) { color: var(--ctp-subtext1); }
+[data-theme^="plasma"] strong,
+[data-theme^="plasma"] th { font-weight: 500; }
+/* The app shows no underline until hover. Its dark link blue is 1.9:1 from
+   body ink, too close to carry the link alone, so a faint rule stays on */
+[data-theme^="plasma"] #content a:not([data-footnote-ref], [data-footnote-backref]),
+[data-theme^="plasma"] .ProseMirror a {
+  text-decoration: underline;
+  text-decoration-color: rgba(var(--ctp-blue-rgb), 0.6);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+[data-theme^="plasma"] #content a:hover,
+[data-theme^="plasma"] .ProseMirror a:hover {
+  color: var(--ctp-blue);
+  text-decoration-color: var(--ctp-blue);
+}
+[data-theme^="plasma"] :not(pre) > code {
+  border: 1px solid rgba(var(--ctp-overlay0-rgb), 0.28);
+  padding: 0.1em 0.35em;
+  font-size: 0.86em;
+}
+[data-theme^="plasma"] pre { border-color: var(--ctp-surface1); }
+[data-theme^="plasma"] pre code { font-size: 0.857em; line-height: 1.5; }   /* 12 on 18 */
+/* The app's quote is a callout: a 5% ink fill, no rule */
+[data-theme^="plasma"] blockquote {
+  border-left: none;
+  background: rgba(var(--ctp-overlay0-rgb), 0.14);
+  border-radius: var(--radius-lg);
+  padding: 0.8em 1.1em;
+}
+[data-theme^="plasma"] blockquote > :first-child { margin-top: 0; }
+[data-theme^="plasma"] blockquote > :last-child { margin-bottom: 0; }
+[data-theme^="plasma"] hr { width: 100%; }
+[data-theme^="plasma"] th {
+  background: var(--ctp-base);
+  border-bottom-color: var(--ctp-surface2);
+}
+[data-theme^="plasma"] td { border-bottom-color: var(--ctp-surface1); }
+[data-theme^="plasma"] .content-figure figcaption { font-style: normal; }

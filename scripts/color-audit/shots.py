@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Screenshot matrix — fixture.md rendered in all 8 themes (stdlib + Chrome).
+"""Screenshot matrix — fixture.md rendered in all 12 themes (stdlib + Chrome).
 
 Launches a private dabarat instance on the fixture (isolated versions.db and
 recent.json so the user's real state is untouched), annotates five passages
@@ -28,7 +28,8 @@ from dabarat import pdf_export
 HERE = Path(__file__).resolve().parent
 SHOTS = HERE / "shots"
 THEMES = ["mocha", "latte", "rose-pine", "rose-pine-dawn",
-          "tokyo-storm", "ink", "vellum", "tokyo-light"]
+          "tokyo-storm", "ink", "vellum", "tokyo-light",
+          "kaphtor", "kaphtor-day", "plasma", "plasma-light"]
 
 ANNOTATIONS = [
     ("comment",    "passage annotated as a\ncomment"),

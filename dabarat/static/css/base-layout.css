@@ -34,8 +34,10 @@ blockquote, code, pre, th, td, tr {
    card in every theme. Named themes only — a custom theme defines neither. */
 @media (prefers-contrast: more) {
   [data-theme="ink"], [data-theme="mocha"], [data-theme="rose-pine"], [data-theme="tokyo-storm"],
-  [data-theme="latte"], [data-theme="vellum"], [data-theme="rose-pine-dawn"], [data-theme="tokyo-light"] {
+  [data-theme="kaphtor"], [data-theme="plasma"],
+  [data-theme="latte"], [data-theme="vellum"], [data-theme="rose-pine-dawn"], :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) {
     --ctp-text: var(--text-strong);
+    --prose-ink: var(--text-strong);
     --ctp-overlay1: var(--ctp-subtext0);
     --ctp-overlay0: var(--ctp-subtext0);
   }
@@ -49,7 +51,7 @@ blockquote, code, pre, th, td, tr {
 [data-theme="latte"] ::selection,
 [data-theme="vellum"] ::selection,
 [data-theme="rose-pine-dawn"] ::selection,
-[data-theme="tokyo-light"] ::selection {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) ::selection {
   background: rgba(var(--ctp-blue-rgb), 0.15);
 }
 /* Selection is functional, so it stays blue on every theme — Ink's tungsten
@@ -208,11 +210,11 @@ body.toc-resizing { cursor: col-resize !important; user-select: none !important;
 [data-theme="latte"] .theme-icon.icon-moon,
 [data-theme="vellum"] .theme-icon.icon-moon,
 [data-theme="rose-pine-dawn"] .theme-icon.icon-moon,
-[data-theme="tokyo-light"] .theme-icon.icon-moon { opacity: 0.2; }
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .theme-icon.icon-moon { opacity: 0.2; }
 [data-theme="latte"] .theme-icon.icon-sun,
 [data-theme="vellum"] .theme-icon.icon-sun,
 [data-theme="rose-pine-dawn"] .theme-icon.icon-sun,
-[data-theme="tokyo-light"] .theme-icon.icon-sun { opacity: 0.45; }
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .theme-icon.icon-sun { opacity: 0.45; }
 
 /* "INDEX" label */
 #toc-label {
@@ -271,7 +273,7 @@ body.toc-resizing { cursor: col-resize !important; user-select: none !important;
 [data-theme="latte"] #toc a.active,
 [data-theme="vellum"] #toc a.active,
 [data-theme="rose-pine-dawn"] #toc a.active,
-[data-theme="tokyo-light"] #toc a.active {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #toc a.active {
   box-shadow: -4px 0 8px -3px rgba(var(--ctp-blue-rgb), 0.12);
 }
 
@@ -387,14 +389,14 @@ body.toc-collapsed #toc-restore {
 [data-theme="latte"] #toc-restore,
 [data-theme="vellum"] #toc-restore,
 [data-theme="rose-pine-dawn"] #toc-restore,
-[data-theme="tokyo-light"] #toc-restore {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #toc-restore {
   background: rgba(var(--ctp-mantle-rgb), 0.8);
 }
 @supports (backdrop-filter: blur(8px)) {
   [data-theme="latte"] #toc-restore,
   [data-theme="vellum"] #toc-restore,
   [data-theme="rose-pine-dawn"] #toc-restore,
-  [data-theme="tokyo-light"] #toc-restore {
+  :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #toc-restore {
     background: rgba(var(--ctp-mantle-rgb), 0.6);
   }
 }
@@ -491,27 +493,27 @@ body.home-active.toc-collapsed #main-area {
    inline --crust-bg can't clobber it), tabs go transparent with the card
    hairline as divider, and the active tab lifts out on base. */
 [data-theme="latte"] #tab-bar, [data-theme="vellum"] #tab-bar,
-[data-theme="rose-pine-dawn"] #tab-bar, [data-theme="tokyo-light"] #tab-bar {
+[data-theme="rose-pine-dawn"] #tab-bar, :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #tab-bar {
   background: linear-gradient(rgba(var(--ctp-blue-rgb), 0.06), rgba(var(--ctp-blue-rgb), 0.06)),
               var(--body-bg, var(--ctp-base));
   border-bottom-color: rgba(var(--ctp-blue-rgb), 0.16);
 }
 [data-theme="latte"] .tab, [data-theme="vellum"] .tab,
-[data-theme="rose-pine-dawn"] .tab, [data-theme="tokyo-light"] .tab {
+[data-theme="rose-pine-dawn"] .tab, :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .tab {
   background: transparent;
   border-right-color: rgba(var(--ctp-blue-rgb), 0.16);
   border-bottom-color: transparent;
 }
 [data-theme="latte"] #tab-home, [data-theme="vellum"] #tab-home,
-[data-theme="rose-pine-dawn"] #tab-home, [data-theme="tokyo-light"] #tab-home {
+[data-theme="rose-pine-dawn"] #tab-home, :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #tab-home {
   border-right-color: rgba(var(--ctp-blue-rgb), 0.16);
 }
 [data-theme="latte"] .tab:hover, [data-theme="vellum"] .tab:hover,
-[data-theme="rose-pine-dawn"] .tab:hover, [data-theme="tokyo-light"] .tab:hover {
+[data-theme="rose-pine-dawn"] .tab:hover, :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .tab:hover {
   background: rgba(var(--ctp-blue-rgb), 0.10);
 }
 [data-theme="latte"] .tab.active, [data-theme="vellum"] .tab.active,
-[data-theme="rose-pine-dawn"] .tab.active, [data-theme="tokyo-light"] .tab.active {
+[data-theme="rose-pine-dawn"] .tab.active, :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .tab.active {
   background: var(--body-bg, var(--ctp-base));
 }
 /* Ghost tab: file was deleted/moved on disk; content is served from cache.
@@ -656,13 +658,13 @@ body.home-active.toc-collapsed #main-area {
   color: var(--ctp-blue);
 }
 [data-theme="latte"] .tab-add-input, [data-theme="vellum"] .tab-add-input,
-[data-theme="rose-pine-dawn"] .tab-add-input, [data-theme="tokyo-light"] .tab-add-input,
+[data-theme="rose-pine-dawn"] .tab-add-input, :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .tab-add-input,
 [data-theme="latte"] .tab-browse-btn, [data-theme="vellum"] .tab-browse-btn,
-[data-theme="rose-pine-dawn"] .tab-browse-btn, [data-theme="tokyo-light"] .tab-browse-btn {
+[data-theme="rose-pine-dawn"] .tab-browse-btn, :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .tab-browse-btn {
   border-color: rgba(var(--ctp-blue-rgb), 0.16);
 }
 [data-theme="latte"] .tab-add-input:focus, [data-theme="vellum"] .tab-add-input:focus,
-[data-theme="rose-pine-dawn"] .tab-add-input:focus, [data-theme="tokyo-light"] .tab-add-input:focus {
+[data-theme="rose-pine-dawn"] .tab-add-input:focus, :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .tab-add-input:focus {
   border-color: var(--ctp-blue);
 }
 

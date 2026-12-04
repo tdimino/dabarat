@@ -341,14 +341,14 @@
 [data-theme="latte"] #history-toggle,
 [data-theme="vellum"] #history-toggle,
 [data-theme="rose-pine-dawn"] #history-toggle,
-[data-theme="tokyo-light"] #history-toggle {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #history-toggle {
   background: rgba(var(--ctp-mantle-rgb), 0.8);
 }
 @supports (backdrop-filter: blur(8px)) {
   [data-theme="latte"] #history-toggle,
   [data-theme="vellum"] #history-toggle,
   [data-theme="rose-pine-dawn"] #history-toggle,
-  [data-theme="tokyo-light"] #history-toggle {
+  :is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) #history-toggle {
     background: rgba(var(--ctp-mantle-rgb), 0.6);
     backdrop-filter: blur(8px);
     -webkit-backdrop-filter: blur(8px);
@@ -402,7 +402,7 @@ body.home-active #history-toggle {
 [data-theme="latte"] .history-chip,
 [data-theme="vellum"] .history-chip,
 [data-theme="rose-pine-dawn"] .history-chip,
-[data-theme="tokyo-light"] .history-chip {
+:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"]) .history-chip {
   background: rgba(var(--ctp-blue-rgb), 0.18);
   color: var(--ctp-text);
   border: 1px solid rgba(var(--ctp-blue-rgb), 0.45);

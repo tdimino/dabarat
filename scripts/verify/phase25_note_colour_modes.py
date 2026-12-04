@@ -25,7 +25,8 @@ from dabarat import pdf_export  # noqa: E402
 from phase12_instances_tabs import Browser, launch_code, wait_http  # noqa: E402
 
 THEMES = ["mocha", "latte", "rose-pine", "rose-pine-dawn",
-          "tokyo-storm", "ink", "vellum", "tokyo-light"]
+          "tokyo-storm", "ink", "vellum", "tokyo-light",
+          "kaphtor", "kaphtor-day", "plasma", "plasma-light"]
 TYPES = ["comment", "question", "suggestion", "important", "bookmark"]
 PASS = FAIL = 0
 
@@ -178,7 +179,7 @@ def main() -> int:
                 if not (len(marks) == 5 and len(styles) == 5 and len(inks) == 5 and washed):
                     bad.append(f"{t}: styles={len(styles)} inks={len(inks)} washed={washed}")
             report(not bad, "V1 five underline styles and five inks per theme, each on a wash",
-                   "; ".join(bad) or "8/8 themes")
+                   "; ".join(bad) or f"{len(THEMES)}/{len(THEMES)} themes")
 
             # V2 prefers-contrast: more
             set_theme("latte")
@@ -193,7 +194,7 @@ def main() -> int:
                     bad.append(f"{t}: {json.dumps(r)}")
             report(not bad and not before["more"] and before["text"] != before["strong"],
                    "V2 more-contrast swaps body ink to --text-strong and whisper to subtext0",
-                   "; ".join(bad[:2]) or f"8/8 themes (emulated={applied}, latte default {before['text']})")
+                   "; ".join(bad[:2]) or f"{len(THEMES)}/{len(THEMES)} themes (emulated={applied}, latte default {before['text']})")
 
             # V3 forced colors
             emulate([{"name": "forced-colors", "value": "active"}])

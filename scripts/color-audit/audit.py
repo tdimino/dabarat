@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Color-theory audit — 8 themes × rendered markdown elements (stdlib only).
+"""Color-theory audit — 12 themes × rendered markdown elements (stdlib only).
 
 Measures what the stylesheet actually puts on screen: every (foreground,
 surface) pair a rendered element uses, with rgba washes composited against
@@ -31,11 +31,17 @@ CSS_DIR = ROOT / "dabarat" / "static" / "css"
 THEME_CSS = CSS_DIR / "theme-variables.css"
 
 THEMES = ["mocha", "latte", "rose-pine", "rose-pine-dawn",
-          "tokyo-storm", "ink", "vellum", "tokyo-light"]
-LIGHT_THEMES = {"latte", "vellum", "rose-pine-dawn", "tokyo-light"}
-DARK_THEMES = {"ink", "mocha", "rose-pine", "tokyo-storm"}
+          "tokyo-storm", "ink", "vellum", "tokyo-light",
+          "kaphtor", "kaphtor-day", "plasma", "plasma-light"]
+LIGHT_THEMES = {"latte", "vellum", "rose-pine-dawn", "tokyo-light",
+                "kaphtor-day", "plasma-light"}
+DARK_THEMES = {"ink", "mocha", "rose-pine", "tokyo-storm", "kaphtor", "plasma"}
+# The two families with their own type and chrome rules (theme-families.css)
+KAPHTOR_THEMES = {"kaphtor", "kaphtor-day"}
+PLASMA_THEMES = {"plasma", "plasma-light"}
 THEME_PAIRS = [("ink", "vellum"), ("mocha", "latte"),
-               ("rose-pine", "rose-pine-dawn"), ("tokyo-storm", "tokyo-light")]
+               ("rose-pine", "rose-pine-dawn"), ("tokyo-storm", "tokyo-light"),
+               ("kaphtor", "kaphtor-day"), ("plasma", "plasma-light")]
 
 ACCENTS = ["rosewater", "flamingo", "pink", "mauve", "red", "maroon", "peach",
            "yellow", "green", "teal", "sky", "sapphire", "blue", "lavender"]
@@ -318,6 +324,47 @@ USED_PAIRS = [
     # Lightbox caption over the blurred backdrop (mantle .85 over base)
     ("lightbox caption",     "var(--ctp-subtext1)",
      [BASE, "rgba(var(--ctp-mantle-rgb), 0.85)"], 4.5, "P1"),
+    # Kaphtor and Plasma family rules (typography.css, theme-families.css).
+    # These pairs exist only under [data-theme^="kaphtor"] / ^="plasma"
+    ("kaphtor prose",        "var(--prose-ink)",      [BASE], 4.5, "P0", KAPHTOR_THEMES),
+    ("kaphtor prose on comment wash", "var(--prose-ink)",
+     [BASE, "rgba(var(--ann-comment-rgb), 0.25)"], 4.5, "P1", KAPHTOR_THEMES),
+    ("kaphtor heading",      "var(--ctp-text)",       [BASE], 4.5, "P1", KAPHTOR_THEMES),
+    ("kaphtor h6 label",     "var(--home-meta)",      [BASE], 4.5, "P1", KAPHTOR_THEMES),
+    ("kaphtor link underline", "var(--ctp-overlay2)", [BASE], 3.0, "P1", KAPHTOR_THEMES),
+    ("kaphtor table header", "var(--home-meta)",      [SURFACE0], 4.5, "P1", KAPHTOR_THEMES),
+    ("kaphtor toc active",   "var(--ctp-text)",
+     [MANTLE, "var(--interactive-muted-bg)"], 4.5, "P1", KAPHTOR_THEMES),
+    ("plasma heading h5/h6", "var(--ctp-subtext1)",   [BASE], 4.5, "P1", PLASMA_THEMES),
+    ("plasma callout text",  "var(--ctp-text)",
+     [BASE, "rgba(var(--ctp-overlay0-rgb), 0.14)"], 4.5, "P0", PLASMA_THEMES),
+    ("plasma callout link",  "var(--ctp-blue)",
+     [BASE, "rgba(var(--ctp-overlay0-rgb), 0.14)"], 4.5, "P1", PLASMA_THEMES),
+    ("plasma callout code",  "var(--code-fg)",
+     [BASE, "rgba(var(--ctp-overlay0-rgb), 0.14)", "var(--code-bg)"], 4.5, "P1", PLASMA_THEMES),
+    ("plasma rail link",     "var(--toc-link)",       ["var(--rail-bg)"], 4.5, "P1", PLASMA_THEMES),
+    ("plasma rail heading",  "var(--ctp-text)",       ["var(--rail-bg)"], 4.5, "P1", PLASMA_THEMES),
+    ("plasma rail kicker",   "var(--home-meta)",      ["var(--rail-bg)"], 4.5, "P1", PLASMA_THEMES),
+    ("plasma rail active",   "var(--ctp-text)",
+     ["var(--rail-bg)", "var(--interactive-muted-bg)"], 4.5, "P1", PLASMA_THEMES),
+    # Plasma puts bars on the ground and tabs on neutral fills
+    ("plasma tab",           "var(--home-control)",   [BASE], 4.5, "P1", PLASMA_THEMES),
+    ("plasma tab hover",     "var(--ctp-text)",
+     [BASE, "rgba(var(--ctp-surface1-rgb), 0.5)"], 4.5, "P1", PLASMA_THEMES),
+    ("plasma tab active",    "var(--ctp-text)",
+     [BASE, "var(--interactive-muted-bg)"], 4.5, "P1", PLASMA_THEMES),
+    ("plasma status bar",    "var(--home-meta)",      [BASE], 4.5, "P1", PLASMA_THEMES),
+    ("plasma note author",   "var(--ctp-subtext1)",   [SURFACE0], 4.5, "P1", {"plasma"}),
+    ("plasma note author",   "var(--ctp-subtext1)",   [MANTLE],   4.5, "P1", {"plasma-light"}),
+    ("plasma primary button", "var(--ctp-base)",      ["var(--ctp-text)"], 4.5, "P1", PLASMA_THEMES),
+    # Code block ground: bg-secondary at 40% over the ground (the rule uses
+    # color-mix on --rail-bg, which is surface0 in dark and mantle in light)
+    ("plasma code comment",  "var(--hljs-comment)",
+     [BASE, "rgba(var(--ctp-surface0-rgb), 0.4)"], 4.5, "P1", {"plasma"}),
+    ("plasma code keyword",  "var(--hljs-keyword)",
+     [BASE, "rgba(var(--ctp-surface0-rgb), 0.4)"], 4.5, "P1", {"plasma"}),
+    ("plasma code text",     "var(--ctp-text)",
+     [BASE, "rgba(var(--ctp-surface0-rgb), 0.4)"], 4.5, "P0", {"plasma"}),
     # Variables panel badges on the surface0 var-card
     ("var badge string",     "var(--badge-blue-fg)",
      [SURFACE0, "rgba(var(--ctp-blue-rgb), 0.15)"], 4.5, "P1"),
@@ -753,7 +800,7 @@ def main():
     else:
         counts = {t: sum(1 for f in findings if f["tier"] == t)
                   for t in ("P0", "P1", "P2", "P3", "WAIVED")}
-        print("Color audit — 8 themes × markdown elements")
+        print(f"Color audit — {len(THEMES)} themes × markdown elements")
         print(f"  P0={counts['P0']}  P1={counts['P1']}  "
               f"P2={counts['P2']}  P3={counts['P3']}  "
               f"waived={counts['WAIVED']} (whisper tier)\n")

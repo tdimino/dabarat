@@ -216,7 +216,29 @@ async function init() {
           setTimeout(resolve, 6000);   /* never wedge an export on a CDN */
         })
       : Promise.resolve();
-    await Promise.all([...imgPromises, hebrewReady]);
+    /* The Kaphtor and Plasma pairs add their faces the same way (theme.js
+       ensureFamilyFonts), so they need the same explicit request, or the
+       page prints in the fallback faces */
+    const familyLink = document.getElementById('dabarat-family-fonts');
+    const familyReady = familyLink
+      ? new Promise(resolve => {
+          const mono = currentTheme.startsWith('plasma') ? 'Geist Mono' : 'IBM Plex Mono';
+          const go = () => Promise.all([
+            document.fonts.load('400 16px "Inter Tight"'),
+            document.fonts.load('500 16px "Inter Tight"'),
+            document.fonts.load('italic 400 16px "Inter Tight"'),
+            document.fonts.load(`400 16px "${mono}"`),
+            document.fonts.load(`500 16px "${mono}"`),
+          ]).then(resolve, resolve);
+          if (familyLink.sheet) go();
+          else {
+            familyLink.addEventListener('load', go, { once: true });
+            familyLink.addEventListener('error', resolve, { once: true });
+          }
+          setTimeout(resolve, 6000);
+        })
+      : Promise.resolve();
+    await Promise.all([...imgPromises, hebrewReady, familyReady]);
     /* Re-read fonts.ready AFTER the explicit loads: a promise captured
        alongside them could already be resolved from before the link */
     await document.fonts.ready;

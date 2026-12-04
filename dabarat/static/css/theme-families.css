@@ -1,0 +1,130 @@
+/* ══════════════════════════════════════════════════════════
+   Theme families — chrome for the Kaphtor and Plasma pairs
+
+   Loaded last. [data-theme^="kaphtor"] and [data-theme^="plasma"] match
+   both halves of a pair. The prose rules for the two families are in
+   typography.css; this file holds what the window around the document
+   does differently.
+
+   Neither source app has accent glows or halo hovers, so these four
+   themes switch Dabarat's off for themselves (decision 2026-12-03). The
+   other eight themes keep theirs: do not widen these selectors.
+   ══════════════════════════════════════════════════════════ */
+
+/* ── Quiet chrome (both families) ───────────────────────── */
+:is([data-theme^="kaphtor"], [data-theme^="plasma"]) :is(#toc-restore, #edit-toggle, #history-toggle, #annotations-toggle, #justify-toggle):hover {
+  border-color: var(--ctp-surface2);
+  color: var(--ctp-text);
+  box-shadow: var(--elevation-1);
+  transform: none;
+}
+:is([data-theme^="kaphtor"], [data-theme^="plasma"]) #justify-toggle.active {
+  border-color: var(--ctp-surface2);
+  box-shadow: var(--elevation-1);
+}
+:is([data-theme^="kaphtor"], [data-theme^="plasma"]) #toc a.active {
+  color: var(--ctp-text);
+  border-left-color: var(--ctp-text);
+  background: var(--interactive-muted-bg);
+  box-shadow: none;
+}
+:is([data-theme^="kaphtor"], [data-theme^="plasma"]) #toc :is(.toc-h1, .toc-h2, .toc-h3).active { color: var(--ctp-text); }
+:is([data-theme^="kaphtor"], [data-theme^="plasma"]) .fm-indicator,
+:is([data-theme^="kaphtor"], [data-theme^="plasma"]) .fm-indicator:hover {
+  --fm-accent: var(--ctp-surface2);
+  border-left-color: var(--ctp-surface2);
+  box-shadow: none;
+}
+:is([data-theme^="kaphtor"], [data-theme^="plasma"]) .fm-indicator:hover { border-left-color: var(--ctp-subtext0); }
+:is([data-theme^="kaphtor"], [data-theme^="plasma"]) .home-screen { background: var(--ctp-base); }
+:is([data-theme^="kaphtor"], [data-theme^="plasma"]) .home-card:hover {
+  border-color: var(--ctp-surface2);
+  box-shadow: var(--elevation-1);
+}
+:is([data-theme^="kaphtor"], [data-theme^="plasma"]) .ann-bubble.focused {
+  border-left-color: var(--ctp-text);
+  box-shadow: 0 0 0 1px var(--ctp-surface2);
+}
+:is([data-theme^="kaphtor"], [data-theme^="plasma"]) :is(.ann-btn-primary, .var-preview-btn.primary):hover { box-shadow: none; }
+:is([data-theme^="kaphtor"], [data-theme^="plasma"]) .theme-icon:is(.icon-moon, .icon-sun) { color: var(--ctp-subtext0); }
+
+/* ── Kaphtor: the document title in the rail is the site's serif wordmark ── */
+[data-theme^="kaphtor"] #toc .toc-h1 {
+  font-style: normal;
+  font-weight: 400;
+  font-size: calc(15px + var(--toc-size-offset, 0px));
+  letter-spacing: -0.02em;
+  color: var(--ctp-text);
+}
+[data-theme^="kaphtor"] #toc .toc-h2 { font-weight: 400; color: var(--ctp-subtext1); }
+[data-theme^="kaphtor"] .home-title { font-weight: 400; letter-spacing: -0.035em; }
+
+/* ── Plasma: one sans, medium for titles; the rail floats ── */
+[data-theme^="plasma"] #toc .toc-h1 {
+  font-family: var(--font-sans);
+  font-style: normal;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--ctp-text);
+}
+[data-theme^="plasma"] #toc .toc-h2 { font-weight: 400; color: var(--ctp-text); }
+[data-theme^="plasma"] #toc a { border-radius: var(--radius-lg); border-left-color: transparent; }
+[data-theme^="plasma"] #toc a.active { border-left-color: transparent; }
+[data-theme^="plasma"] .home-title { font-weight: 500; letter-spacing: -0.015em; }
+
+/* One ground. The app never goes darker than its ground: top bars sit on
+   it, and layering comes from hairlines and neutral fills. So the tab bar
+   and status bar leave crust for base, and tabs take the app's neutral
+   hover and selected fills in place of the depth ladder. */
+[data-theme^="plasma"] :is(#tab-bar, #status) {
+  background: var(--body-bg, var(--ctp-base));
+  border-color: var(--ctp-surface1);
+}
+[data-theme^="plasma"] .tab,
+[data-theme^="plasma"] #tab-home {
+  background: transparent;
+  border-right-color: transparent;
+  border-bottom-color: transparent;
+}
+[data-theme^="plasma"] .tab:hover { background: rgba(var(--ctp-surface1-rgb), 0.5); }
+[data-theme^="plasma"] .tab.active { background: var(--interactive-muted-bg); }
+[data-theme^="plasma"] #annotations-gutter { border-left-color: var(--ctp-surface1); }
+
+/* Code blocks: the app's muted surface at 40% with its hairline */
+[data-theme^="plasma"] pre {
+  background: color-mix(in oklab, var(--rail-bg) 40%, transparent);
+  border-color: var(--ctp-surface1);
+}
+
+/* No brand accent. The app's selected state is a neutral fill, its primary
+   button is ink on the ground, and people's names are ink. Note-type
+   colours stay: they carry meaning. */
+[data-theme^="plasma"] .gutter-tab.active {
+  color: var(--ctp-text);
+  border-bottom-color: var(--ctp-text);
+}
+[data-theme^="plasma"] .ann-author:is(.human, .ai) { color: var(--ctp-subtext1); }
+[data-theme^="plasma"] :is(.ann-btn-primary, .var-preview-btn.primary) {
+  background: var(--ctp-text);
+  color: var(--ctp-base);
+}
+[data-theme^="plasma"] .theme-switch input:checked + .slider { background: var(--ctp-subtext0); }
+[data-theme^="plasma"] :is(#edit-toggle, #history-toggle, #annotations-toggle, #justify-toggle) { color: var(--ctp-subtext1); }
+
+/* The app's rails are rounded panels 8px inside the window, a 3% lift with
+   a hairline ring. The rail keeps its width, so the document does not move. */
+@media (min-width: 901px) {
+  [data-theme^="plasma"] #toc {
+    top: 8px;
+    left: 8px;
+    width: calc(var(--toc-width, 260px) - 8px);
+    height: calc(100vh - 16px - 26px);   /* clear of the status bar */
+    background: var(--rail-bg);
+    border: 1px solid var(--ctp-surface1);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--elevation-1);
+  }
+  /* The whisper-tier kicker drops to 1.5:1 on the lifted rail; here it
+     takes the label tier */
+  [data-theme^="plasma"] #toc-label { color: var(--home-meta); }
+}

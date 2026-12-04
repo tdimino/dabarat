@@ -115,6 +115,7 @@ _GZ_CACHE_MAX = 8
 
 _CONFIG_PATH = os.path.join(os.path.expanduser("~"), ".dabarat", "config.json")
 _VALID_THEMES = {
+    'kaphtor', 'kaphtor-day', 'plasma', 'plasma-light',
     'ink', 'vellum', 'mocha', 'latte',
     'rose-pine', 'rose-pine-dawn', 'tokyo-storm', 'tokyo-light', '_custom',
 }

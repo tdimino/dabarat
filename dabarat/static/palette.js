@@ -866,7 +866,7 @@ const CommandPalette = {
           e.stopPropagation();
           if (typeof deleteCustomTheme === 'function') deleteCustomTheme(ct.id);
           card.remove();
-          if (currentTheme === 'mocha') {
+          if (currentTheme === DEFAULT_THEME) {
             const first = grid.querySelector('.tp-preset-card');
             if (first) first.classList.add('active');
           }

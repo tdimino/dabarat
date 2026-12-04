@@ -17,7 +17,8 @@ _PAPER_SIZES = {
     "letter": (8.5, 11.0),
     "a4": (8.27, 11.69),
 }
-_LIGHT_THEMES = frozenset(("latte", "vellum", "rose-pine-dawn", "tokyo-light"))
+_LIGHT_THEMES = frozenset(("latte", "vellum", "rose-pine-dawn", "tokyo-light",
+                           "kaphtor-day", "plasma-light"))
 
 
 def _build_footer_template(footer_title="", page_numbers=False, theme="mocha"):

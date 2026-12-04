@@ -2,6 +2,15 @@
 
 All notable changes to Markdown Dabarat.
 
+## [Unreleased] — 2026-12-03
+
+### Kaphtor and Plasma themes
+- **Four new themes, twelve in all**—Kaphtor and Kaphtor Day (a printed dictionary: serif headings at regular weight, body one ink tier under them, ink links with a grey rule, mono labels, boxed tables) and Plasma and Plasma Light (a product workspace: one grotesk at two weights, bars on a single ground, neutral selected fills, callout quotes, a floating TOC rail)
+- **Kaphtor is the fresh-install default**—a saved theme still wins; PDF export keeps `--theme mocha`
+- **Family rules**—each pair carries its own type and chrome under `[data-theme^="…"]` in `typography.css` and the new `theme-families.css`, with glows and halo hovers switched off for these four only
+- **Fonts**—both pairs name Neue Haas Grotesk first and fall back to Inter Tight; Inter Tight, IBM Plex Mono and Geist Mono load on first use, and PDF export waits for them
+- **Audit**—every colour pair the family rules create is registered; the colour audit, token check, note-colour check and PDF export check run over all twelve themes
+
 ## [Unreleased] — 2026-12-02
 
 ### Sidecar Integrity, Storage & Agent Review Loop

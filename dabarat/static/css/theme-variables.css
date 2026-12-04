@@ -61,6 +61,8 @@
   /* Prose role defaults alias accents so generated (_custom) themes
      follow their own palette; Mocha's concrete values live in the
      standalone [data-theme="mocha"] block below. */
+  --prose-ink: var(--ctp-text);   /* document body ink; only the Kaphtor pair drops it a tier */
+  --rail-bg: var(--ctp-mantle);   /* floating TOC rail (Plasma pair); dark Plasma lifts it to surface0 */
   --bold-color: var(--ctp-text);
   --italic-color: var(--ctp-sky);
   --blockquote-color: var(--ctp-text);   /* quotes read in body ink; only Ink/Vellum tint them */
@@ -999,5 +1001,462 @@
   --badge-red-fg: #6d2737;  /* var badge required, solved 2026-09-06 */
   --badge-pink-fg: #6d2737;  /* tag pink .20, solved 2026-09-06 */
   --badge-teal-fg: #164741;  /* tag teal .20, solved 2026-09-06 */
+  color-scheme: light;
+}
+
+/* ══════════════════════════════════════════════════════════
+   Kaphtor (dark — after the Linear A Lexicon, linear-a.ai)
+
+   Direction: a printed dictionary on a near-black page.
+   Ground, raised surface, ink tiers and hairlines are the site's own
+   (#0f1012, #161719, #eaeaea/#b0b0b0/#8c8c91/#5c5c5c, #25262a/#505154).
+   No colour in prose: headings, links and code are ink. The accents are
+   the site's low-chroma fresco pigments, used for marks only (syntax,
+   tags, note types). Type and component rules: typography.css.
+   Paired with: kaphtor-day. Review: docs/design/theme-review/REVIEW.md.
+   ══════════════════════════════════════════════════════════ */
+[data-theme="kaphtor"] {
+  --ctp-rosewater: #dcb4c2;
+  --ctp-flamingo: #c48e91;
+  --ctp-pink:     #b699bc;  /* murex */
+  --ctp-mauve:    #a79ec7;
+  --ctp-red:      #e18881;  /* cinnabar */
+  --ctp-maroon:   #d39b8d;  /* red ochre */
+  --ctp-peach:    #d7aa83;  /* saffron */
+  --ctp-yellow:   #d9c190;  /* yellow ochre */
+  --ctp-green:    #94c4ae;  /* malachite */
+  --ctp-teal:     #89b8bd;
+  --ctp-sky:      #92b6d5;  /* Egyptian blue */
+  --ctp-sapphire: #86a1c4;
+  --ctp-blue:     #95b0eb;  /* lapis: functional marks (focus, selection, current section) */
+  --ctp-lavender: #adb1d4;
+
+  --ctp-rosewater-rgb: 220, 180, 194;
+  --ctp-flamingo-rgb:  196, 142, 145;
+  --ctp-pink-rgb:      182, 153, 188;
+  --ctp-mauve-rgb:     167, 158, 199;
+  --ctp-red-rgb:       225, 136, 129;
+  --ctp-maroon-rgb:    211, 155, 141;
+  --ctp-peach-rgb:     215, 170, 131;
+  --ctp-yellow-rgb:    217, 193, 144;
+  --ctp-green-rgb:     148, 196, 174;
+  --ctp-teal-rgb:      137, 184, 189;
+  --ctp-sky-rgb:       146, 182, 213;
+  --ctp-sapphire-rgb:  134, 161, 196;
+  --ctp-blue-rgb:      149, 176, 235;
+  --ctp-lavender-rgb:  173, 177, 212;
+
+  --ctp-surface0-rgb: 22, 23, 25;
+  --ctp-surface1-rgb: 37, 38, 42;
+  --ctp-overlay0-rgb: 92, 92, 92;
+  --ctp-overlay1-rgb: 112, 112, 116;
+  --ctp-base-rgb:     15, 16, 18;
+  --ctp-mantle-rgb:   11, 12, 14;
+
+  /* Ink tiers — the site's four, with two steps between for Dabarat's ramp */
+  --ctp-text:     #eaeaea;
+  --text-strong:  #f4f4f4;
+  --ctp-subtext1: #b0b0b0;
+  --ctp-subtext0: #9c9ca0;
+  --ctp-overlay2: #8c8c91;
+  --ctp-overlay1: #707074;
+  --ctp-overlay0: #5c5c5c;
+
+  --ctp-surface2: #505154;  /* the site's hover hairline */
+  --ctp-surface1: #25262a;  /* the site's hairline */
+  --ctp-surface0: #161719;  /* the site's raised surface */
+  --ctp-base:     #0f1012;
+  --ctp-mantle:   #0b0c0e;
+  --ctp-crust:    #08090a;
+
+  --prose-ink:        var(--ctp-subtext1);   /* body reads one tier under headings and bold */
+  --bold-color:       var(--ctp-text);
+  --italic-color:     var(--ctp-subtext1);
+  --blockquote-color: var(--ctp-text);
+  --code-fg:          var(--ctp-text);
+  --h3-color:         var(--ctp-text);
+  --h4-color:         var(--ctp-text);
+  --h5-color:         var(--ctp-text);
+  --home-title:       var(--ctp-text);
+  --home-icon:        var(--ctp-subtext1);
+  /* Neutral roles sit on the label tiers, not the faint ones */
+  --home-meta:        var(--ctp-subtext0);
+  --home-control:     var(--ctp-subtext0);
+  --badge-neutral-fg: var(--ctp-subtext0);
+  --hljs-comment:     var(--ctp-overlay2);
+  --toc-active-bg:    rgba(var(--ctp-blue-rgb), 0.09);
+  --row-even-bg:      rgba(var(--ctp-surface0-rgb), 0.6);
+  --row-hover-bg:     rgba(var(--ctp-blue-rgb), 0.04);
+
+  --card-bg:          var(--ctp-surface0);
+  --card-bg-rgb:      var(--ctp-surface0-rgb);
+  --card-border:      rgba(var(--ctp-surface1-rgb), 1);
+  --interactive-hover-bg: var(--ctp-surface1);
+  --interactive-muted-bg: rgba(var(--ctp-surface1-rgb), 0.85);
+
+  --elevation-1:
+    0 2px 4px -1px rgba(0, 0, 0, 0.30),
+    0 1px 2px -1px rgba(0, 0, 0, 0.20);
+  --elevation-2:
+    0 16px 40px -8px rgba(0, 0, 0, 0.45),
+    0 6px 12px -4px rgba(0, 0, 0, 0.24),
+    0 2px 4px -1px rgba(0, 0, 0, 0.16);
+
+  --font-sans: 'NHaas Grotesk', 'Neue Haas Grotesk Text Pro', 'Inter Tight', 'Noto Sans Hebrew', 'Helvetica Neue', system-ui, sans-serif;
+  --font-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'Noto Serif Hebrew', Georgia, serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+
+/* ══════════════════════════════════════════════════════════
+   Kaphtor Day (light — derived; the Lexicon ships no light theme)
+
+   Direction: the same dictionary on limestone. The ground starts from
+   the site's lit-sign colour (#e8e4dc) lifted to a page; the ink ramp is
+   Kaphtor's inverted; the pigments are the same hues, darkened.
+   Paired with: kaphtor.
+   ══════════════════════════════════════════════════════════ */
+[data-theme="kaphtor-day"] {
+  --ctp-rosewater: #7f5565;
+  --ctp-flamingo: #854a4f;
+  --ctp-pink:     #6c4974;
+  --ctp-mauve:    #56497a;
+  --ctp-red:      #933331;
+  --ctp-maroon:   #864737;
+  --ctp-peach:    #8e5224;
+  --ctp-yellow:   #816422;
+  --ctp-green:    #2d644e;
+  --ctp-teal:     #296268;
+  --ctp-sky:      #375f80;
+  --ctp-sapphire: #324e73;
+  --ctp-blue:     #2f4989;
+  --ctp-lavender: #50537f;
+
+  --ctp-rosewater-rgb: 127, 85, 101;
+  --ctp-flamingo-rgb:  133, 74, 79;
+  --ctp-pink-rgb:      108, 73, 116;
+  --ctp-mauve-rgb:     86, 73, 122;
+  --ctp-red-rgb:       147, 51, 49;
+  --ctp-maroon-rgb:    134, 71, 55;
+  --ctp-peach-rgb:     142, 82, 36;
+  --ctp-yellow-rgb:    129, 100, 34;
+  --ctp-green-rgb:     45, 100, 78;
+  --ctp-teal-rgb:      41, 98, 104;
+  --ctp-sky-rgb:       55, 95, 128;
+  --ctp-sapphire-rgb:  50, 78, 115;
+  --ctp-blue-rgb:      47, 73, 137;
+  --ctp-lavender-rgb:  80, 83, 127;
+
+  --ctp-surface0-rgb: 220, 216, 207;
+  --ctp-surface1-rgb: 207, 202, 192;
+  --ctp-overlay0-rgb: 168, 166, 162;
+  --ctp-overlay1-rgb: 144, 143, 140;
+  --ctp-base-rgb:     243, 240, 234;
+  --ctp-mantle-rgb:   235, 231, 223;
+
+  --ctp-text:     #17181a;
+  --text-strong:  #0f1012;
+  --ctp-subtext1: #45464a;
+  --ctp-subtext0: #5a5a5e;
+  --ctp-overlay2: #747476;
+  --ctp-overlay1: #908f8c;
+  --ctp-overlay0: #a8a6a2;
+
+  --ctp-surface2: #b5b0a6;
+  --ctp-surface1: #cfcac0;
+  --ctp-surface0: #dcd8cf;
+  --ctp-base:     #f3f0ea;
+  --ctp-mantle:   #ebe7df;
+  --ctp-crust:    #e3dfd6;
+
+  --prose-ink:        var(--ctp-subtext1);
+  --bold-color:       var(--ctp-text);
+  --italic-color:     var(--ctp-subtext1);
+  --blockquote-color: var(--ctp-text);
+  --code-fg:          var(--ctp-text);
+  --code-bg:          rgba(var(--ctp-surface1-rgb), 0.45);
+  --h3-color:         var(--ctp-text);
+  --h4-color:         var(--ctp-text);
+  --h5-color:         var(--ctp-text);
+  --home-title:       var(--ctp-text);
+  --home-icon:        var(--ctp-subtext1);
+  --home-meta:        #55555a;
+  --home-control:     #55555a;
+  --badge-neutral-fg: #505054;
+  --hljs-comment:     #5c5c60;
+  --hljs-punctuation: #5c5c60;
+  --toc-link:         #5c5c60;
+  /* Pigments darkened by solve.py for their washes on crust and surface0 (hue held) */
+  --hljs-type:        #785c19;
+  --tpl-pill-dollar:  #225c62;
+  --stat-chg:         #725714;
+  --external-badge-fg: #733c0e;
+  --badge-blue-fg:    #204a72;
+  --badge-mauve-fg:   #4d4171;
+  --badge-green-fg:   #1b533e;
+  --badge-peach-fg:   #733c0e;
+  --badge-yellow-fg:  #614802;
+  --badge-teal-fg:    #145157;
+  --badge-pink-fg:    #5e3c66;
+  --badge-red-fg:     #892a29;
+  /* Ochre and saffron sit too close as note inks: Important takes cinnabar */
+  --ann-important-rgb: var(--ctp-red-rgb);
+  --ann-important-ink: var(--badge-red-fg);
+  --toc-active-bg:    rgba(var(--ctp-blue-rgb), 0.09);
+  --row-even-bg:      rgba(var(--ctp-surface0-rgb), 0.4);
+  --row-hover-bg:     rgba(var(--ctp-blue-rgb), 0.04);
+
+  --card-bg:          #faf8f4;
+  --card-bg-rgb:      250, 248, 244;
+  --card-border:      rgba(var(--ctp-surface1-rgb), 0.9);
+  --interactive-hover-bg: var(--ctp-crust);
+  --interactive-muted-bg: rgba(0, 0, 0, 0.06);
+
+  --elevation-1:
+    0 2px 6px -1px rgba(0, 0, 0, 0.10),
+    0 1px 3px -1px rgba(0, 0, 0, 0.08);
+  --elevation-2:
+    0 12px 28px -8px rgba(0, 0, 0, 0.16),
+    0 6px 14px -4px rgba(0, 0, 0, 0.10),
+    0 2px 6px -1px rgba(0, 0, 0, 0.08);
+
+  --font-sans: 'NHaas Grotesk', 'Neue Haas Grotesk Text Pro', 'Inter Tight', 'Noto Sans Hebrew', 'Helvetica Neue', system-ui, sans-serif;
+  --font-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', 'Noto Serif Hebrew', Georgia, serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: light;
+}
+
+/* ══════════════════════════════════════════════════════════
+   Plasma (dark — after the Plasma app)
+
+   Direction: a matte product workspace. One ground (#121212), one ink
+   (#f4f4f4) in four steps, hairlines for layering, one typeface.
+   Colour is the app's: link blue, inline-code coral, status green /
+   amber / red / purple. The app lifts its rails above the ground; the
+   tokens here keep Dabarat's depth order (mantle under base) and the
+   lifted rail is drawn in base-layout.css.
+   Paired with: plasma-light.
+   ══════════════════════════════════════════════════════════ */
+[data-theme="plasma"] {
+  --rail-bg: var(--ctp-surface0);   /* the app's rails sit a 3% lift above the ground */
+  --ctp-rosewater: #ebd1cc;
+  --ctp-flamingo: #e8acab;
+  --ctp-pink:     #eb8ab9;
+  --ctp-mauve:    #a78bfa;  /* the app's merged purple */
+  --ctp-red:      #e06c75;  /* status danger */
+  --ctp-maroon:   #e58b87;  /* inline-code coral */
+  --ctp-peach:    #f68a4f;
+  --ctp-yellow:   #e1ae2d;  /* comment highlight */
+  --ctp-green:    #56b870;  /* status success */
+  --ctp-teal:     #39c3ae;
+  --ctp-sky:      #6ac5e8;
+  --ctp-sapphire: #91b5d8;  /* mention */
+  --ctp-blue:     #8ab4f8;  /* link */
+  --ctp-lavender: #aaa8ee;
+
+  --ctp-rosewater-rgb: 235, 209, 204;
+  --ctp-flamingo-rgb:  232, 172, 171;
+  --ctp-pink-rgb:      235, 138, 185;
+  --ctp-mauve-rgb:     167, 139, 250;
+  --ctp-red-rgb:       224, 108, 117;
+  --ctp-maroon-rgb:    229, 139, 135;
+  --ctp-peach-rgb:     246, 138, 79;
+  --ctp-yellow-rgb:    225, 174, 45;
+  --ctp-green-rgb:     86, 184, 112;
+  --ctp-teal-rgb:      57, 195, 174;
+  --ctp-sky-rgb:       106, 197, 232;
+  --ctp-sapphire-rgb:  145, 181, 216;
+  --ctp-blue-rgb:      138, 180, 248;
+  --ctp-lavender-rgb:  170, 168, 238;
+
+  --ctp-surface0-rgb: 25, 25, 25;
+  --ctp-surface1-rgb: 42, 42, 42;
+  --ctp-overlay0-rgb: 99, 99, 99;
+  --ctp-overlay1-rgb: 116, 116, 116;
+  --ctp-base-rgb:     18, 18, 18;
+  --ctp-mantle-rgb:   14, 14, 14;
+
+  /* The app's ink steps: 100%, 74%, 60% and 36% of #f4f4f4 on the ground */
+  --ctp-text:     #f4f4f4;
+  --text-strong:  #ffffff;
+  --ctp-subtext1: #b9b9b9;
+  --ctp-subtext0: #9a9a9a;
+  --ctp-overlay2: #8a8a8a;
+  --ctp-overlay1: #747474;
+  --ctp-overlay0: #636363;
+
+  --ctp-surface2: #414141;  /* the app's active border: 20% white on the ground */
+  --ctp-surface1: #2a2a2a;  /* the app's border: 10% white on the ground */
+  --ctp-surface0: #191919;  /* ground + 3% white */
+  --ctp-base:     #121212;
+  --ctp-mantle:   #0e0e0e;
+  --ctp-crust:    #0a0a0a;
+
+  --bold-color:       var(--ctp-text);
+  --italic-color:     var(--ctp-text);
+  --blockquote-color: var(--ctp-text);
+  --code-fg:          var(--ctp-maroon);
+  --code-bg:          var(--ctp-surface1);
+  --h3-color:         var(--ctp-text);
+  --h4-color:         var(--ctp-text);
+  --h5-color:         var(--ctp-text);
+  --home-title:       var(--ctp-text);
+  --home-icon:        var(--ctp-subtext1);
+  /* Neutral roles take the app's tertiary ink, never the disabled step */
+  --home-meta:        var(--ctp-subtext0);
+  --home-control:     var(--ctp-subtext0);
+  --badge-neutral-fg: var(--ctp-subtext0);
+  --hljs-comment:     var(--ctp-overlay2);
+  --badge-red-fg:     #e8737b;
+  --badge-mauve-fg:   #ad91fd;
+  --toc-active-bg:    rgba(var(--ctp-blue-rgb), 0.09);
+  --row-even-bg:      rgba(var(--ctp-surface0-rgb), 0.6);
+  --row-hover-bg:     rgba(var(--ctp-blue-rgb), 0.04);
+
+  --card-bg:          var(--ctp-surface0);
+  --card-bg-rgb:      var(--ctp-surface0-rgb);
+  --card-border:      rgba(var(--ctp-surface1-rgb), 1);
+  --interactive-hover-bg: var(--ctp-surface1);
+  --interactive-muted-bg: rgba(var(--ctp-surface1-rgb), 0.85);
+
+  /* The app bakes a 6% white top edge into its dark elevations */
+  --elevation-1:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 2px 6px -2px rgba(0, 0, 0, 0.30),
+    0 1px 2px -1px rgba(0, 0, 0, 0.20);
+  --elevation-2:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 16px 48px -12px rgba(0, 0, 0, 0.40),
+    0 4px 10px -3px rgba(0, 0, 0, 0.35),
+    0 2px 4px -1px rgba(0, 0, 0, 0.16);
+
+  --font-sans: 'NHaas Grotesk', 'Neue Haas Grotesk Text Pro', 'Inter Tight', 'Noto Sans Hebrew', 'Helvetica Neue', system-ui, sans-serif;
+  --font-serif: var(--font-sans);   /* one typeface: headings are sans too */
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
+  color-scheme: dark;
+}
+
+/* ══════════════════════════════════════════════════════════
+   Plasma Light (after the Plasma app's light theme)
+
+   White ground, #0f0f0f ink in four opaque steps, the app's grey
+   hairlines (#dedee3, #d2d2d8, #b9b8c0), link blue and code red.
+   Paired with: plasma.
+   ══════════════════════════════════════════════════════════ */
+[data-theme="plasma-light"] {
+  --ctp-rosewater: #9f6c5b;
+  --ctp-flamingo: #a45859;
+  --ctp-pink:     #ab3276;
+  --ctp-mauve:    #8250df;  /* status merged */
+  --ctp-red:      #cf222e;  /* status danger */
+  --ctp-maroon:   #ad4444;  /* inline-code red */
+  --ctp-peach:    #c4530f;
+  --ctp-yellow:   #9a6700;  /* status warning */
+  --ctp-green:    #1a7f37;  /* status success */
+  --ctp-teal:     #007b70;
+  --ctp-sky:      #0078aa;
+  --ctp-sapphire: #365f83;  /* mention */
+  --ctp-blue:     #2563b8;  /* link */
+  --ctp-lavender: #5656b0;
+
+  --ctp-rosewater-rgb: 159, 108, 91;
+  --ctp-flamingo-rgb:  164, 88, 89;
+  --ctp-pink-rgb:      171, 50, 118;
+  --ctp-mauve-rgb:     130, 80, 223;
+  --ctp-red-rgb:       207, 34, 46;
+  --ctp-maroon-rgb:    173, 68, 68;
+  --ctp-peach-rgb:     196, 83, 15;
+  --ctp-yellow-rgb:    154, 103, 0;
+  --ctp-green-rgb:     26, 127, 55;
+  --ctp-teal-rgb:      0, 123, 112;
+  --ctp-sky-rgb:       0, 120, 170;
+  --ctp-sapphire-rgb:  54, 95, 131;
+  --ctp-blue-rgb:      37, 99, 184;
+  --ctp-lavender-rgb:  86, 86, 176;
+
+  --ctp-surface0-rgb: 222, 222, 227;
+  --ctp-surface1-rgb: 210, 210, 216;
+  --ctp-overlay0-rgb: 183, 183, 183;
+  --ctp-overlay1-rgb: 154, 154, 154;
+  --ctp-base-rgb:     255, 255, 255;
+  --ctp-mantle-rgb:   245, 245, 245;
+
+  --ctp-text:     #0f0f0f;
+  --text-strong:  #000000;
+  --ctp-subtext1: #4a4a4a;
+  --ctp-subtext0: #6d6d6d;  /* the app's secondary */
+  --ctp-overlay2: #858585;
+  --ctp-overlay1: #9a9a9a;  /* the app's tertiary */
+  --ctp-overlay0: #b7b7b7;  /* the app's disabled */
+
+  --ctp-surface2: #b9b8c0;  /* border-active */
+  --ctp-surface1: #d2d2d8;  /* border-control */
+  --ctp-surface0: #dedee3;  /* border */
+  --ctp-base:     #ffffff;
+  --ctp-mantle:   #f5f5f5;  /* ground + 4% black */
+  --ctp-crust:    #ebebeb;  /* ground + 8% black */
+
+  --bold-color:       var(--ctp-text);
+  --italic-color:     var(--ctp-text);
+  --blockquote-color: var(--ctp-text);
+  --code-fg:          #a73f3f;                             /* the app's #ad4444, a step darker for its fill */
+  --code-bg:          var(--ctp-crust);
+  --h3-color:         var(--ctp-text);
+  --h4-color:         var(--ctp-text);
+  --h5-color:         var(--ctp-text);
+  --home-title:       var(--ctp-text);
+  --home-icon:        var(--ctp-subtext1);
+  --home-meta:        #5c5c5c;
+  --home-control:     #5c5c5c;
+  --badge-neutral-fg: #555555;
+  --hljs-comment:     #666666;
+  --hljs-punctuation: #666666;
+  --toc-link:         #666666;
+  /* The app's status and link colours darkened by solve.py where they sit
+     on a wash, crust or surface0 (hue held) */
+  --hljs-keyword:     #7948d6;
+  --hljs-string:      #0e7831;
+  --hljs-number:      #b34500;
+  --hljs-type:        #8e5d00;
+  --hljs-operator:    #006f9f;
+  --hljs-symbol:      #9d5253;
+  --tpl-pill-mustache: #6e3ecb;
+  --tpl-pill-dollar:  #00685f;
+  --stat-add:         #006f29;
+  --stat-del:         #c10924;
+  --stat-chg:         #875800;
+  --external-badge-fg: #933000;
+  --badge-blue-fg:    #004d99;
+  --badge-mauve-fg:   #5f32bd;
+  --badge-green-fg:   #005c1d;
+  --badge-peach-fg:   #8e2f00;
+  --badge-yellow-fg:  #734900;
+  --badge-sky-fg:     #00638e;
+  --badge-teal-fg:    #005b52;
+  --badge-flamingo-fg: #904749;
+  --badge-lavender-fg: #5252ac;
+  --badge-pink-fg:    #941762;
+  --badge-red-fg:     #a20019;
+  --toc-active-bg:    rgba(var(--ctp-blue-rgb), 0.08);
+  --row-even-bg:      rgba(var(--ctp-surface0-rgb), 0.3);
+  --row-hover-bg:     rgba(var(--ctp-blue-rgb), 0.04);
+
+  --card-bg:          #ffffff;
+  --card-bg-rgb:      255, 255, 255;
+  --card-border:      rgba(var(--ctp-surface0-rgb), 1);
+  --interactive-hover-bg: var(--ctp-crust);
+  --interactive-muted-bg: rgba(0, 0, 0, 0.06);
+
+  --elevation-1:
+    0 2px 6px -2px rgba(0, 0, 0, 0.10),
+    0 1px 2px -1px rgba(0, 0, 0, 0.08);
+  --elevation-2:
+    0 16px 48px -12px rgba(0, 0, 0, 0.16),
+    0 4px 10px -3px rgba(0, 0, 0, 0.10),
+    0 2px 4px -1px rgba(0, 0, 0, 0.08);
+
+  --font-sans: 'NHaas Grotesk', 'Neue Haas Grotesk Text Pro', 'Inter Tight', 'Noto Sans Hebrew', 'Helvetica Neue', system-ui, sans-serif;
+  --font-serif: var(--font-sans);
+  --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, monospace;
   color-scheme: light;
 }

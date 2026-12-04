@@ -5,12 +5,12 @@ Zero-dependency Python markdown previewer with annotations, bookmarks, and live 
 ## Stack
 - Python 3.10+ (stdlib only — no pip dependencies)
 - CDN: marked.js, marked-footnote, highlight.js, Phosphor Icons, Twemoji, Vibrant.js, Motion One, Tiptap/ProseMirror (cached after first load)
-- 8 themes: 4 dark (Ink, Mocha, Rosé Pine, Tokyo Storm) + 4 light (Vellum, Latte, Rosé Pine Dawn, Tokyo Light); Ink + Vellum are The Scholar's Codex pair — pigment jobs in `agent_docs/color-system.md`
+- 12 themes: 6 dark (Kaphtor, Plasma, Ink, Mocha, Rosé Pine, Tokyo Storm) + 6 light (Kaphtor Day, Plasma Light, Vellum, Latte, Rosé Pine Dawn, Tokyo Light); Kaphtor is the fresh-install default. Ink + Vellum are The Scholar's Codex pair — pigment jobs in `agent_docs/color-system.md`
 
 ## Structure
 - 13 Python modules in `dabarat/` — `server.py` (HTTP + 61 routes), `template.py` (HTML assembly), `annotations.py`, `feedback.py`, `bookmarks.py`, `frontmatter.py`, `diff.py`, `history.py`, `recent.py`, `workspace.py`, `pdf_export.py`, `instances.py` (instance discovery), `__main__.py` (CLI entry)
 - 16 JS modules in `static/js/` concatenated in dependency order — see `agent_docs/client-architecture.md`
-- 14 CSS modules in `static/css/` concatenated in dependency order — theme-variables, base-layout, typography, then feature-specific (annotations, editor, diff, home, etc.)
+- 15 CSS modules in `static/css/` concatenated in dependency order — theme-variables, base-layout, typography, then feature-specific (annotations, editor, diff, home, etc.), with `theme-families.css` last
 - `static/palette.js` — Command palette + tag mode (Cmd+K) — loaded separately
 - `macos/` — Finder integration: `build.sh` builds `Dabarat.app` droplet + squircle `Dabarat.icns` from `tanit.svg`, `Info.plist` declares UTIs (`com.minoanmystery.dabarat`)
 
@@ -31,7 +31,8 @@ Zero-dependency Python markdown previewer with annotations, bookmarks, and live 
 ## Rules (every session)
 - Annotations live in sidecar JSON (`file.md.annotations.json`, resolved → `.annotations.resolved.json`); the source markdown is never modified. Only an explicit delete removes a note—never a mismatch between its anchor and the document. Bookmarks persist to `~/.claude/bookmarks/`.
 - Colors: never a hex, named color, or raw rgba channel outside `theme-variables.css` — use `rgba(var(--ctp-*-rgb), α)`, the role tokens (`--code-*`, `--hljs-*`, `--home-*`, `--badge-<hue>-fg`, …), and `--elevation-1/2` for shadows. Register every new color+surface pair in `USED_PAIRS` in `scripts/color-audit/audit.py`, then run it (exits 1 on P0) and `scripts/verify/phase17_tokens.py`.
-- All four light themes (Latte, Vellum, Rosé Pine Dawn, Tokyo Light) appear together in every `[data-theme]` override group — omitting one regresses that theme silently.
+- All six light themes appear together in every `[data-theme]` override group — omitting one regresses that theme silently. Latte, Vellum and Rosé Pine Dawn are named singly; Tokyo Light, Kaphtor Day and Plasma Light travel as one `:is([data-theme="tokyo-light"], [data-theme="kaphtor-day"], [data-theme="plasma-light"])`.
+- The Kaphtor and Plasma pairs have their own type and chrome, written against `[data-theme^="kaphtor"]` / `[data-theme^="plasma"]` (prose in `typography.css`, chrome in `theme-families.css`). They are quiet by decision (no glows or halo hovers); the other eight themes keep theirs, so never widen those selectors. Every colour pair a family rule creates is registered in `USED_PAIRS` under `KAPHTOR_THEMES` / `PLASMA_THEMES`.
 - Whisper-tier contrast waivers (document `--ctp-overlay1` text, the TOC kicker, home ghost controls) are decisions — leave them; everything else passes its tier.
 - Design tokens only: no px radius, no z-index ≥ 10, no literal transition duration or `all`, no neutral rgba shadow in a module — use `--radius-*`, `--z-*`, `--dur-*`, `--elevation-*`; new pills are deltas on `.btn`.
 - Hover states on `--card-bg` surfaces use `--interactive-hover-bg` / `--interactive-muted-bg`, not raw `--ctp-surface1` (invisible on white).
@@ -43,7 +44,7 @@ Zero-dependency Python markdown previewer with annotations, bookmarks, and live 
 - Ship visual changes one at a time with a screenshot; never strip a signature chrome effect (glows, rails, halo hovers) to "quiet" a surface.
 
 ## Regression nets
-`python3 scripts/verify/phase<N>_*.py` — 7 TOC navigation (CDP), 8 editor round-trip, 9 save path, 10 SQLite store, 12 instances + tabs, 13 history panel, 14 auto-tabs + preview images, 15 transport, 16 annotation integrity, 17 tokens, 18 lazy tabs, 19 notes outlive their passage, 20 server integrity (locks, reopen, path resolution, bookmarks, conditional polls, ghost tabs), 21 client storage (`single_keys`, baselines, v2 anchors & patch-by-id), 22 feedback CLI/HTTP & stderr banners, 23 review protocol (`--review --wait` exit codes & lifecycle), 24 PDF export options & Finder launch, 25 note-type cues + OS contrast modes. Run the ones that touch what you changed before committing; `scripts/color-audit/shots.py` refreshes the 8-theme screenshot matrix (it registers real pid files — don't restart live instances while it runs).
+`python3 scripts/verify/phase<N>_*.py` — 7 TOC navigation (CDP), 8 editor round-trip, 9 save path, 10 SQLite store, 12 instances + tabs, 13 history panel, 14 auto-tabs + preview images, 15 transport, 16 annotation integrity, 17 tokens, 18 lazy tabs, 19 notes outlive their passage, 20 server integrity (locks, reopen, path resolution, bookmarks, conditional polls, ghost tabs), 21 client storage (`single_keys`, baselines, v2 anchors & patch-by-id), 22 feedback CLI/HTTP & stderr banners, 23 review protocol (`--review --wait` exit codes & lifecycle), 24 PDF export options & Finder launch, 25 note-type cues + OS contrast modes. Run the ones that touch what you changed before committing; `scripts/color-audit/shots.py` refreshes the 12-theme screenshot matrix (it registers real pid files — don't restart live instances while it runs).
 
 ## On-Demand References
 Read the one that owns the code you are about to change:

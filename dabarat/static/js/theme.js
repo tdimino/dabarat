@@ -31,14 +31,21 @@ function adjustTocFont(delta) {
 }
 
 /* ── Theme ────────────────────────────────────────────── */
+const DEFAULT_THEME = 'kaphtor';   /* a fresh install; a saved or server theme wins */
 const THEME_ORDER = [
+  'kaphtor', 'kaphtor-day',
+  'plasma', 'plasma-light',
   'ink', 'vellum',
   'mocha', 'latte',
   'rose-pine', 'rose-pine-dawn',
   'tokyo-storm', 'tokyo-light',
 ];
 const THEME_META = {
-  'ink':            { family: 'scholar',    mode: 'dark',  label: 'Ink' },
+  'kaphtor':        { family: 'kaphtor',    mode: 'dark',  label: 'Kaphtor' },
+  'kaphtor-day':    { family: 'kaphtor',    mode: 'light', label: 'Kaphtor Day' },
+  'plasma':         { family: 'plasma',     mode: 'dark',  label: 'Plasma' },
+  'plasma-light':   { family: 'plasma',     mode: 'light', label: 'Plasma Light' },
+  'ink':           { family: 'scholar',    mode: 'dark',  label: 'Ink' },
   'vellum':         { family: 'scholar',    mode: 'light', label: 'Vellum' },
   'mocha':          { family: 'catppuccin',  mode: 'dark',  label: 'Catppuccin Mocha' },
   'latte':          { family: 'catppuccin',  mode: 'light', label: 'Catppuccin Latte' },
@@ -48,6 +55,8 @@ const THEME_META = {
   'tokyo-light':    { family: 'tokyo-night',  mode: 'light', label: 'Tokyo Night Light' },
 };
 const THEME_PAIRS = {
+  'kaphtor': 'kaphtor-day', 'kaphtor-day': 'kaphtor',
+  'plasma': 'plasma-light', 'plasma-light': 'plasma',
   'ink': 'vellum', 'vellum': 'ink',
   'mocha': 'latte', 'latte': 'mocha',
   'rose-pine': 'rose-pine-dawn', 'rose-pine-dawn': 'rose-pine',
@@ -57,11 +66,27 @@ const THEME_PAIRS = {
 let currentTheme = (new URLSearchParams(window.location.search)).get('theme')
   || localStorage.getItem('dabarat-theme')
   || document.documentElement.getAttribute('data-theme')
-  || 'mocha';
-if (!THEME_META[currentTheme] && currentTheme !== '_custom') currentTheme = 'mocha';
+  || DEFAULT_THEME;
+if (!THEME_META[currentTheme] && currentTheme !== '_custom') currentTheme = DEFAULT_THEME;
+
+/* The Kaphtor and Plasma families set their own faces. Neue Haas Grotesk is
+   used when the machine has it; Inter Tight stands in otherwise. The web
+   faces load on first use of either family, like the Hebrew fonts. */
+const FAMILY_FONTS_HREF = 'https://fonts.googleapis.com/css2?family=Inter+Tight:ital,wght@0,400;0,500;0,600;1,400;1,500&family=IBM+Plex+Mono:ital,wght@0,400;0,500;1,400&family=Geist+Mono:wght@400;500&display=swap';
+function ensureFamilyFonts() {
+  const meta = THEME_META[currentTheme];
+  if (!meta || (meta.family !== 'kaphtor' && meta.family !== 'plasma')) return;
+  if (document.getElementById('dabarat-family-fonts')) return;
+  const link = document.createElement('link');
+  link.id = 'dabarat-family-fonts';
+  link.rel = 'stylesheet';
+  link.href = FAMILY_FONTS_HREF;
+  document.head.appendChild(link);
+}
 
 function applyTheme(persist) {
   document.documentElement.setAttribute('data-theme', currentTheme);
+  ensureFamilyFonts();
   const toggle = document.getElementById('theme-toggle');
   const meta = THEME_META[currentTheme];
   if (toggle && meta) toggle.checked = (meta.mode === 'light');
@@ -79,7 +104,7 @@ applyTheme(false);
 function toggleTheme(event) {
   const doToggle = () => {
     const pair = THEME_PAIRS[currentTheme];
-    if (!pair) { localStorage.removeItem(CUSTOM_ACTIVE_KEY); currentTheme = 'mocha'; }
+    if (!pair) { localStorage.removeItem(CUSTOM_ACTIVE_KEY); currentTheme = DEFAULT_THEME; }
     else { currentTheme = pair; }
     applyTheme();
     applyOpacity();
@@ -241,7 +266,7 @@ const BG_IMAGE_OPACITY = [0.12, 0.15, 0.20, 0.25, 0.30, 0.40];
 
 function applyOpacity() {
   const alpha = OPACITY_STEPS[opacityIndex];
-  const theme = currentTheme || 'mocha';
+  const theme = currentTheme || DEFAULT_THEME;
   const colors = _themeSurfaceRgb();
   const rgba = (rgb, a) => `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${a})`;
   const isExportLight = document.documentElement.dataset.export === '1'
@@ -691,7 +716,7 @@ function deleteCustomTheme(id) {
   const active = localStorage.getItem(CUSTOM_ACTIVE_KEY);
   if (active === id) {
     localStorage.removeItem(CUSTOM_ACTIVE_KEY);
-    currentTheme = 'mocha';
+    currentTheme = DEFAULT_THEME;
     applyTheme();
     applyOpacity();
   }
@@ -732,6 +757,6 @@ function applyCustomTheme(variables, themeId) {
     const t = getCustomThemes().find(x => x.id === activeId);
     if (t) { applyCustomTheme(t.variables, t.id); return; }
   }
-  currentTheme = 'mocha';
+  currentTheme = DEFAULT_THEME;
   applyTheme(false);
 })();
